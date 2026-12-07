@@ -116,6 +116,14 @@ class HoplineChannel {
         'volume': volume,
       });
 
+  /// Sends this phone's voice to [riderId] alone, or to the group again when null.
+  Future<void> setPrivateTarget(int? riderId) =>
+      _control.invokeMethod<void>('setPrivateTarget', {'rider': riderId});
+
+  /// Changes the group key so that [riderId] can no longer listen or talk.
+  Future<void> removeRider(int riderId) =>
+      _control.invokeMethod<void>('removeRider', {'rider': riderId});
+
   /// The summary of the last finished ride, if any.
   Future<RideSummary?> lastRideSummary() async {
     final m = await _control.invokeMapMethod<Object?, Object?>(

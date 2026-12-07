@@ -22,6 +22,8 @@ data class RideSummary(
     val batteryUsedPct: Int?,
     /** Packets this phone relayed for others. */
     val relayed: Long,
+    /** Why the ride ended, when the rider did not leave it: e.g. removed from the group. */
+    val endedBecause: String? = null,
 )
 
 /**

@@ -44,7 +44,12 @@ class RootScreen extends ConsumerWidget {
           .showSnackBar(SnackBar(content: Text(message)));
     });
     ref.listen(rideStatusProvider.select((s) => s.running), (was, running) {
-      if (was == true && !running) ref.invalidate(lastRideSummaryProvider);
+      if (was == true && !running) {
+        ref
+          ..invalidate(lastRideSummaryProvider)
+          // A key change during the ride replaced or forgot the saved group.
+          ..invalidate(lastGroupProvider);
+      }
     });
     final running = ref.watch(rideStatusProvider.select((s) => s.running));
     return running ? const RideScreen() : const HomeScreen();

@@ -135,6 +135,17 @@ class SessionSimTest {
         override fun onBitrateChanged(bitsPerSecond: Int) {
             bitrates += bitsPerSecond
         }
+
+        val keyChanges = mutableListOf<Triple<ByteArray, List<String>, List<String>>>()
+        val excluded = mutableListOf<Boolean>()
+
+        override fun onGroupKeyChanged(secret: ByteArray, removed: List<String>, leftOut: List<String>) {
+            keyChanges += Triple(secret, removed, leftOut)
+        }
+
+        override fun onExcluded(removed: Boolean) {
+            excluded += removed
+        }
     }
 
     private val net = SimNetwork(seed = 11)

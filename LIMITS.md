@@ -112,8 +112,23 @@
   breaking them, but a change to the packet header itself will again need every phone updated.
 
 ## Security
-- **The QR code is the key.** Anyone who sees or photographs it can listen and talk for as long
-  as the group exists. There is no revocation or forward secrecy; make a new group to change keys.
+- **The QR code is the key.** Anyone who sees or photographs it can listen and talk until a rider
+  removes them (which changes the key) or the group is replaced. Group voice has no forward
+  secrecy: a recording can be opened by anyone who later gets that key.
+- **Removing a rider reaches only riders in range.** The new key goes to every rider this phone
+  currently hears who runs 0.6.0 or later, up to 16. Riders out of range at that moment, and phones
+  on 0.5.0 or older, are locked out without warning on their side and need the new QR (the ride
+  screen shows it). The remover's confirmation names the riders it knows will be cut off. A
+  phone that is cut off also stops relaying for the others, which can split a chain.
+- **Any rider can remove any rider.** There is no group leader. If two riders change the key at the
+  same time, the change from the lower rider id wins on every phone and the other is reissued.
+  This works against a rider running the normal app; a rider with a modified app who holds the
+  key could announce someone else's public key or fight a removal. Private talk and removal
+  protect against outsiders and removed riders, not against such an insider.
+- **Private talk is end-to-end only between the two phones.** It uses per-ride P-256 keys that
+  never leave memory, so a recording cannot be opened later even with the QR. Other riders still
+  see that you are sending (and how much), just not what. Nothing is sent until the other
+  rider's key has arrived (up to one heartbeat, 2 s).
 - **The group key is stored unencrypted** in the app's private storage for one-tap rejoin
   ("Forget" on the home screen deletes it).
 - **Group sessions can be linked.** The 8-byte group tag is advertised over the air so phones can

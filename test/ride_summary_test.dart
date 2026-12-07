@@ -38,9 +38,24 @@ void main() {
       'relayed': 0,
     });
     expect(formatDuration(summary.duration), '40 s');
+    expect(summary.endedBecause, isNull);
     expect(summaryLines(summary), [
       'No other riders were heard.',
       'You talked 0 s, heard 0 s.',
     ]);
+  });
+
+  test('the reason a ride was ended for this rider is kept', () {
+    final summary = RideSummary.fromMap(<Object?, Object?>{
+      'startedAtMs': 0,
+      'durationS': 40,
+      'riders': <Object?>[],
+      'mostRidersAtOnce': 0,
+      'talkS': 0,
+      'heardS': 0,
+      'relayed': 0,
+      'endedBecause': 'A rider removed you from this group.',
+    });
+    expect(summary.endedBecause, 'A rider removed you from this group.');
   });
 }

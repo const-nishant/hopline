@@ -32,7 +32,8 @@ import java.util.Random
  * many-to-many links over Bluetooth, BLE and Wi-Fi as Play services sees fit).
  *
  * Endpoint info is the public group tag plus a random per-session node nonce. Phones only connect
- * to matching tags. To avoid simultaneous requests, the side with the lower nonce requests at once
+ * to matching tags; after a key change ([retag]) advertising restarts under the new tag and phones
+ * found under the old one are forgotten, so a removed rider's phone is not called back. To avoid simultaneous requests, the side with the lower nonce requests at once
  * and the other only after [FALLBACK_REQUEST_MS]. Failed attempts retry with exponential backoff.
  * Once linked to at least one neighbour, advertising and discovery drop to low-power mode.
  * Nearby's bandwidth ratings (it moves busy links from Bluetooth to Wi-Fi by itself) are passed on
@@ -50,9 +51,9 @@ class NearbyTransport(
 ) : Transport {
     private val client = Nearby.getConnectionsClient(context)
     private val main = Handler(Looper.getMainLooper())
-    private val tag = groupTag.copyOf()
+    private var tag = groupTag.copyOf()
     private val nonce = ByteArray(NONCE_SIZE).also(random::nextBytes)
-    private val endpointInfo = tag + nonce
+    private val endpointInfo: ByteArray get() = tag + nonce
     private val connected = LinkedHashSet<String>()
     private val pending = HashSet<String>()
     private val discovered = HashMap<String, ByteArray>()
@@ -95,6 +96,25 @@ class NearbyTransport(
         if (targets.isEmpty()) return
         client.sendPayload(targets, Payload.fromBytes(bytes))
             .addOnFailureListener { Log.d(TAG, "send failed: ${it.message}") }
+    }
+
+    override fun disconnect(peer: PeerId) {
+        main.post {
+            discovered.remove(peer)
+            backoffs.remove(peer)
+            client.disconnectFromEndpoint(peer)
+            if (connected.remove(peer)) publish()
+        }
+    }
+
+    override fun retag(groupTag: ByteArray) {
+        val newTag = groupTag.copyOf()
+        main.post {
+            tag = newTag
+            discovered.clear()
+            backoffs.clear()
+            if (listener != null) startRadios(lowPower)
+        }
     }
 
     private fun startRadios(lowPower: Boolean) {

@@ -47,4 +47,10 @@ interface Transport {
 
     /** Sends [bytes] to every neighbour in [to]. Unknown neighbours are ignored. */
     fun send(to: Collection<PeerId>, bytes: ByteArray)
+
+    /** Drops the link to [peer] and does not reconnect to it under the current group tag. */
+    fun disconnect(peer: PeerId)
+
+    /** Advertises and accepts [groupTag] from now on. Existing links stay up. */
+    fun retag(groupTag: ByteArray)
 }

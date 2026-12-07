@@ -5,6 +5,7 @@ import app.hopline.core.geo.SharedLocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ControlCodecTest {
     private val heartbeat = ControlMessage.Heartbeat(
@@ -26,6 +27,28 @@ class ControlCodecTest {
             val env = ControlEnvelope(1, 2, 3, it)
             assertEquals(env, ControlCodec.decode(ControlCodec.encode(env)))
         }
+    }
+
+    @Test
+    fun `a public key rides next to the location in a heartbeat`() {
+        val location = SharedLocation(GeoFix(185_204_000, 738_567_000, 12), 3)
+        val key = Bytes(ByteArray(65) { it.toByte() })
+        val env = ControlEnvelope(1, 2, 3, heartbeat.copy(location = location, publicKey = key))
+        assertEquals(env, ControlCodec.decode(ControlCodec.encode(env)))
+    }
+
+    @Test
+    fun `the largest key update fits one packet and round trips`() {
+        val update = ControlMessage.KeyUpdate(
+            removed = List(ControlCodec.MAX_REMOVED) { 0xFFF0 + it },
+            nonce = Bytes(ByteArray(ControlCodec.GRANT_NONCE_SIZE) { 7 }),
+            grants = List(ControlCodec.MAX_GRANTS) { KeyGrant(it, Bytes(ByteArray(ControlCodec.GRANT_SEALED_SIZE) { b -> b.toByte() })) },
+        )
+        val env = ControlEnvelope(9, 8, 7, update)
+        val bytes = ControlCodec.encode(env)
+        assertTrue(bytes.size <= ControlCodec.MAX_PLAIN_SIZE)
+        assertEquals(env, ControlCodec.decode(bytes))
+        assertNull(ControlCodec.decode(bytes + 0), "trailing bytes")
     }
 
     @Test

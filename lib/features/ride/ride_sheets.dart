@@ -330,6 +330,7 @@ Future<void> showRiderSheet(BuildContext context, Rider rider) =>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
       builder: (context) => _RiderSheet(riderId: rider.id),
     );
 
@@ -360,15 +361,18 @@ class _RiderSheetState extends ConsumerState<_RiderSheet> {
     }
     final channel = ref.read(hoplineChannelProvider);
     final volume = _dragging ?? rider.volume;
+    final talkingToThem = ref.watch(
+      rideStatusProvider.select((s) => s.privateTarget?.id == rider.id),
+    );
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              rider.name.isEmpty ? 'Rider ${rider.id}' : rider.name,
+              rider.displayName,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
@@ -399,9 +403,118 @@ class _RiderSheetState extends ConsumerState<_RiderSheet> {
               icon: Icon(rider.mutedHere ? Icons.volume_up : Icons.volume_off),
               label: Text(rider.mutedHere ? 'Unmute' : 'Mute for me'),
             ),
+            const SizedBox(height: 12),
+            _PrivateTalkButton(rider: rider, talkingToThem: talkingToThem),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+                foregroundColor: AppTheme.alertRed,
+                side: const BorderSide(color: AppTheme.alertRed),
+              ),
+              onPressed: () => unawaited(_confirmRemove(context, rider)),
+              icon: const Icon(Icons.person_remove),
+              label: const Text('Remove from ride…'),
+            ),
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _confirmRemove(BuildContext context, Rider rider) async {
+    final leftOut = ref.read(rideStatusProvider).leftOutByRemoving(rider);
+    final navigator = Navigator.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => RemoveRiderDialog(rider: rider, leftOut: leftOut),
+    );
+    if (confirmed != true) return;
+    await ref.read(hoplineChannelProvider).removeRider(rider.id);
+    if (mounted) navigator.pop();
+  }
+}
+
+class _PrivateTalkButton extends ConsumerWidget {
+  const _PrivateTalkButton({required this.rider, required this.talkingToThem});
+
+  final Rider rider;
+  final bool talkingToThem;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final channel = ref.read(hoplineChannelProvider);
+    if (!talkingToThem && !rider.hasKey) {
+      return Text(
+        "${rider.displayName}'s Hopline is older than 0.6.0, so private talk "
+        'cannot reach them.',
+        style: const TextStyle(color: AppTheme.muted),
+      );
+    }
+    return FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(56)),
+      onPressed: () =>
+          unawaited(channel.setPrivateTarget(talkingToThem ? null : rider.id)),
+      icon: Icon(talkingToThem ? Icons.groups : Icons.lock),
+      label: Text(
+        talkingToThem
+            ? 'Talk to everyone again'
+            : 'Talk only to ${rider.displayName}',
+      ),
+    );
+  }
+}
+
+/// Asks before removing [rider], naming everyone else who would lose the group with them.
+class RemoveRiderDialog extends StatelessWidget {
+  const RemoveRiderDialog({
+    required this.rider,
+    required this.leftOut,
+    super.key,
+  });
+
+  final Rider rider;
+  final List<Rider> leftOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = rider.displayName;
+    return AlertDialog(
+      title: Text('Remove $name?'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Everyone else in range gets a new group key. $name stops hearing the group, '
+              'and the old QR no longer works. Any rider can do this.',
+            ),
+            if (leftOut.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'These riders will also be cut off and need the new QR:',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              for (final r in leftOut)
+                Text(
+                  '• ${r.displayName} '
+                  '(${r.lost ? 'out of range' : 'Hopline older than 0.6.0'})',
+                ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text('Remove $name'),
+        ),
+      ],
     );
   }
 }

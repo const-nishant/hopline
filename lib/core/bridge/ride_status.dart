@@ -50,6 +50,8 @@ class Rider {
     this.sos = false,
     this.volume = 1,
     this.link,
+    this.talkingPrivately = false,
+    this.hasKey = false,
   });
 
   factory Rider.fromMap(Map<Object?, Object?> m) => Rider(
@@ -67,6 +69,8 @@ class Rider {
     sos: m['sos'] == true,
     volume: m['volume'] is num ? (m['volume']! as num).toDouble() : 1,
     link: LinkSpeed.fromWire(m['link']),
+    talkingPrivately: m['talkingPrivately'] == true,
+    hasKey: m['hasKey'] == true,
   );
 
   final int id;
@@ -102,7 +106,38 @@ class Rider {
   /// For a direct neighbour, how much its link can carry, once Nearby has rated it.
   final LinkSpeed? link;
 
+  /// The rider is talking to this phone alone.
+  final bool talkingPrivately;
+
+  /// The rider's app announced a key (0.6.0 on), so private talk and key changes can reach them.
+  final bool hasKey;
+
   bool get mutedHere => volume == 0;
+
+  String get displayName => name.isEmpty ? 'Rider $id' : name;
+}
+
+/// The rider this phone's voice goes to alone.
+class PrivateTarget {
+  const PrivateTarget({
+    required this.id,
+    required this.name,
+    required this.ready,
+  });
+
+  static PrivateTarget? fromMap(Object? m) => m is Map<Object?, Object?>
+      ? PrivateTarget(
+          id: _int(m['id']),
+          name: _string(m['name']),
+          ready: m['ready'] == true,
+        )
+      : null;
+
+  final int id;
+  final String name;
+
+  /// The rider's key is known, so voice is going out; until then nothing is sent.
+  final bool ready;
 }
 
 /// The full state of the ride service.
@@ -135,6 +170,7 @@ class RideStatus {
     this.noiseReduction = false,
     this.noiseReductionActive = false,
     this.batterySaver = false,
+    this.privateTarget,
   });
 
   static const defaultVoiceMarginDb = 12;
@@ -169,6 +205,7 @@ class RideStatus {
       noiseReduction: m['noiseReduction'] == true,
       noiseReductionActive: m['noiseReductionActive'] == true,
       batterySaver: m['batterySaver'] == true,
+      privateTarget: PrivateTarget.fromMap(m['privateTarget']),
       foreignVersion: m['foreignVersion'] is int
           ? m['foreignVersion'] as int
           : null,
@@ -248,6 +285,16 @@ class RideStatus {
   /// Lower bitrate, fewer link measurements and slower GPS and compass.
   final bool batterySaver;
 
+  /// Set while this phone talks to one rider only.
+  final PrivateTarget? privateTarget;
+
+  /// Riders who would lose the group along with [target] if it were removed now: out of range,
+  /// or on an app that cannot receive a new key.
+  List<Rider> leftOutByRemoving(Rider target) => [
+    for (final r in riders)
+      if (r.id != target.id && (r.lost || !r.hasKey)) r,
+  ];
+
   /// A crash countdown or help call is running and can be cancelled with "I'm OK".
   bool get helpPending => crashCountdown != null || helpCallActive;
 
@@ -296,7 +343,13 @@ enum AlertKind {
   returned,
   signal,
   sos,
-  sosCancelled;
+  sosCancelled,
+
+  /// The group key changed: a rider was removed, or riders were left out of the new key.
+  keyChanged,
+
+  /// This phone is no longer in the group; the ride ends.
+  excluded;
 
   static AlertKind fromWire(Object? value) =>
       values.firstWhere((k) => k.name == value, orElse: () => signal);
@@ -339,6 +392,7 @@ class RideSummary {
     required this.relayed,
     this.audioQualityPct,
     this.batteryUsedPct,
+    this.endedBecause,
   });
 
   factory RideSummary.fromMap(Map<Object?, Object?> m) {
@@ -353,6 +407,9 @@ class RideSummary {
       relayed: _int(m['relayed']),
       audioQualityPct: _intOrNull(m['audioQualityPct']),
       batteryUsedPct: _intOrNull(m['batteryUsedPct']),
+      endedBecause: m['endedBecause'] is String
+          ? m['endedBecause'] as String
+          : null,
     );
   }
 
@@ -379,6 +436,9 @@ class RideSummary {
 
   /// Battery percentage points used; null if unknown or the phone was charging.
   final int? batteryUsedPct;
+
+  /// Why the ride ended, when the rider did not leave it (e.g. removed from the group).
+  final String? endedBecause;
 }
 
 /// Radio features detected on this phone.

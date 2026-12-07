@@ -148,6 +148,7 @@ class RidePrefs(context: Context) {
             .put("audioQualityPct", s.audioQualityPct ?: JSONObject.NULL)
             .put("batteryUsedPct", s.batteryUsedPct ?: JSONObject.NULL)
             .put("relayed", s.relayed)
+            .put("endedBecause", s.endedBecause ?: JSONObject.NULL)
             .toString()
 
         /** Null for a summary this version cannot read; it is only informational. */
@@ -164,6 +165,7 @@ class RidePrefs(context: Context) {
                 audioQualityPct = if (o.isNull("audioQualityPct")) null else o.getInt("audioQualityPct"),
                 batteryUsedPct = if (o.isNull("batteryUsedPct")) null else o.getInt("batteryUsedPct"),
                 relayed = o.getLong("relayed"),
+                endedBecause = if (o.isNull("endedBecause")) null else o.getString("endedBecause"),
             )
         } catch (_: JSONException) {
             null

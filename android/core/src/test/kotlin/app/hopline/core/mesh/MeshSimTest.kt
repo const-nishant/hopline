@@ -50,8 +50,8 @@ private class Rider(
         voice += frame
     }
 
-    override fun onControl(sender: Int, distance: Int, via: PeerId, message: ControlMessage) {
-        if (message is ControlMessage.Heartbeat) heartbeatDistance[sender] = distance else otherControl += message
+    override fun onControl(source: ControlSource, message: ControlMessage) {
+        if (message is ControlMessage.Heartbeat) heartbeatDistance[source.sender] = source.distance else otherControl += message
     }
 
     override fun onVersionMismatch(version: Int) {

@@ -62,6 +62,11 @@ class RideScreen extends ConsumerWidget {
                   const WarningBanner(message: WarningBanner.foreignVersion),
                 if (status.clockSkewMinutes case final skew?)
                   WarningBanner(message: WarningBanner.clockSkew(skew)),
+                if (status.privateTarget case final target?)
+                  PrivateTalkBanner(
+                    target: target,
+                    onStop: () => unawaited(channel.setPrivateTarget(null)),
+                  ),
                 _LinkStrip(status: status),
                 const SizedBox(height: 16),
                 TalkButton(

@@ -84,6 +84,35 @@ void main() {
     expect(status.riders.last.link, isNull);
   });
 
+  test('private talk and rider keys are parsed', () {
+    final status = RideStatus.fromMap(<Object?, Object?>{
+      'running': true,
+      'privateTarget': <Object?, Object?>{
+        'id': 4,
+        'name': 'Kim',
+        'ready': true,
+      },
+      'riders': [
+        <Object?, Object?>{
+          'id': 4,
+          'name': 'Kim',
+          'hasKey': true,
+          'talkingPrivately': true,
+          'lost': false,
+        },
+        <Object?, Object?>{'id': 5, 'name': 'Lee', 'lost': false},
+      ],
+    });
+    expect(status.privateTarget?.name, 'Kim');
+    expect(status.privateTarget?.ready, isTrue);
+    expect(status.riders.first.talkingPrivately, isTrue);
+    expect(status.riders.last.hasKey, isFalse);
+    expect(status.leftOutByRemoving(status.riders.first).map((r) => r.name), [
+      'Lee',
+    ]);
+    expect(RideStatus.fromMap({'running': true}).privateTarget, isNull);
+  });
+
   test('a stopped service parses as idle', () {
     final event = RideEvent.fromMap(<Object?, Object?>{
       'type': 'status',

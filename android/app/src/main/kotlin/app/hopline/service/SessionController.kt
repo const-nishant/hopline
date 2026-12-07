@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
@@ -55,6 +56,8 @@ class SessionController(
     private val random = SecureRandom()
     private val thread = HandlerThread("hopline-session", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     private val handler = Handler(thread.looper)
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var endedBecause: String? = null
     private val gate = VoiceGate(marginDb = prefs.voiceMarginDb.toDouble()).apply { mode = prefs.talkMode }
     private val ducker = FocusDucker(context)
     private val announcer = Announcer(context, ducker).apply { spoken = prefs.spokenAlerts }
@@ -126,6 +129,7 @@ class SessionController(
         handler.post {
             handler.removeCallbacks(statusTick)
             prefs.lastRideSummary = totals.summary(System.currentTimeMillis(), batteryPctOrNull())
+                .copy(endedBecause = endedBecause)
             session.stop()
             metrics.close()
             stopped.countDown()
@@ -210,6 +214,16 @@ class SessionController(
     /** For this ride only: rider ids are not kept between rides. 0 mutes the rider. */
     fun setRiderVolume(sender: Int, gain: Float) = session.playout.setGain(sender, gain)
 
+    /** Sends this phone's voice to [sender] alone, or to the whole group again when null. */
+    fun setPrivateTarget(sender: Int?) {
+        handler.post { session.privateTarget = sender }
+    }
+
+    /** Changes the group key without [sender]; the result arrives as [onGroupKeyChanged]. */
+    fun removeRider(sender: Int) {
+        handler.post { session.removeRider(sender) }
+    }
+
     fun callForHelp() = safety.callForHelp()
 
     fun imOk() = safety.imOk()
@@ -231,6 +245,21 @@ class SessionController(
     }
 
     override fun onBitrateChanged(bitsPerSecond: Int) = Unit
+
+    /** Session thread. The new secret replaces the saved one, so Rejoin and the QR use it. */
+    override fun onGroupKeyChanged(secret: ByteArray, removed: List<String>, leftOut: List<String>) {
+        prefs.lastGroup = GroupConfig(secret, group.groupName, group.riderName)
+        alert("keyChanged", removed.firstOrNull().orEmpty(), keyChangeText(removed, leftOut))
+    }
+
+    /** Session thread. The saved group no longer works, so it is forgotten and the ride ends. */
+    override fun onExcluded(removed: Boolean) {
+        val text = if (removed) REMOVED_TEXT else LOCKED_OUT_TEXT
+        endedBecause = text
+        prefs.lastGroup = null
+        alert("excluded", "", text)
+        main.post { HoplineService.stop(context) }
+    }
 
     override fun onSos(rider: RiderSnapshot, active: Boolean) {
         val name = rider.name.ifEmpty { UNKNOWN_RIDER }
@@ -331,6 +360,13 @@ class SessionController(
         "relayed" to s.relayed,
         "clockSkewMinutes" to s.clockSkewMs?.let { Math.round(it / 60_000.0).toInt() },
         "foreignVersion" to s.foreignVersion,
+        "privateTarget" to s.privateTarget?.let { id ->
+            mapOf(
+                "id" to id,
+                "name" to s.riders.firstOrNull { it.sender == id }?.name.orEmpty(),
+                "ready" to s.privateReady,
+            )
+        },
         "riders" to s.riders.map {
             mapOf(
                 "id" to it.sender,
@@ -347,6 +383,8 @@ class SessionController(
                 "sos" to it.sos,
                 "volume" to session.playout.gain(it.sender).toDouble(),
                 "link" to it.link?.name?.lowercase(),
+                "talkingPrivately" to it.talkingPrivately,
+                "hasKey" to it.hasKey,
             )
         },
     )
@@ -364,6 +402,24 @@ class SessionController(
         const val STOP_TIMEOUT_MS = 1_000L
         const val VOICE_HOLDER = "voice"
         const val UNKNOWN_RIDER = "A rider"
+        const val REMOVED_TEXT = "A rider removed you from this group. Ask them for the new group QR to ride together again."
+        const val LOCKED_OUT_TEXT =
+            "The group key changed while this phone was out of range or out of date. Scan the group's new QR to rejoin."
+
+        fun keyChangeText(removed: List<String>, leftOut: List<String>): String {
+            val parts = mutableListOf<String>()
+            if (removed.isNotEmpty()) {
+                parts += "${names(removed)} ${if (removed.size == 1) "was" else "were"} removed from the ride."
+            }
+            if (leftOut.isNotEmpty()) {
+                val needs = if (leftOut.size == 1) "needs" else "need"
+                parts += "${names(leftOut)} did not get the new key and $needs the new group QR."
+            }
+            return parts.joinToString(" ").ifEmpty { "The group key changed." }
+        }
+
+        private fun names(list: List<String>): String =
+            list.map { it.ifEmpty { UNKNOWN_RIDER } }.let { if (it.size == 1) it[0] else it.dropLast(1).joinToString(", ") + " and " + it.last() }
 
         fun logDir(context: Context): File =
             File(context.getExternalFilesDir(null) ?: context.filesDir, "logs")

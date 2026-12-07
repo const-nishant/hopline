@@ -3,17 +3,29 @@ package app.hopline.core.session
 import app.hopline.core.Clock
 import app.hopline.core.audio.CodecFactory
 import app.hopline.core.audio.Playout
+import app.hopline.core.crypto.Aead
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.crypto.PairKeys
+import app.hopline.core.crypto.RiderKeyPair
+import app.hopline.core.crypto.VoiceNonce
 import app.hopline.core.geo.GeoFix
 import app.hopline.core.geo.SharedLocation
+import app.hopline.core.mesh.Bytes
+import app.hopline.core.mesh.ControlCodec
 import app.hopline.core.mesh.ControlMessage
+import app.hopline.core.mesh.ControlSource
+import app.hopline.core.mesh.KeyGrant
 import app.hopline.core.mesh.MeshListener
 import app.hopline.core.mesh.MeshRouter
+import app.hopline.core.mesh.PrivateTarget
+import app.hopline.core.mesh.PrivateVoice
 import app.hopline.core.mesh.VoiceFrame
 import app.hopline.core.transport.LinkQuality
 import app.hopline.core.transport.LinkState
 import app.hopline.core.transport.PeerId
 import app.hopline.core.transport.Transport
+import java.nio.ByteBuffer
+import java.security.SecureRandom
 import java.util.Random
 
 /**
@@ -35,6 +47,15 @@ interface SessionEvents {
 
     /** [rider] called for help ([active]) or cancelled the call. Only changes are reported. */
     fun onSos(rider: RiderSnapshot, active: Boolean)
+
+    /**
+     * The group now uses [secret]. [removed] riders were removed on purpose; [leftOut] riders could
+     * not be given the new key (out of range, or an app before 0.6.0) and need the new QR.
+     */
+    fun onGroupKeyChanged(secret: ByteArray, removed: List<String>, leftOut: List<String>)
+
+    /** This phone is out of the group: [removed] by a rider, or a key change did not reach it. */
+    fun onExcluded(removed: Boolean)
 }
 
 /** Everything the UI needs, captured at one moment. */
@@ -51,6 +72,10 @@ data class SessionSnapshot(
     val foreignVersion: Int?,
     /** This phone's position, if location sharing is on and a fix is recent. */
     val ownFix: GeoFix? = null,
+    /** The rider this phone's voice goes to alone, or null when talking to the group. */
+    val privateTarget: Int? = null,
+    /** The private target's key is known, so private voice is being sent. */
+    val privateReady: Boolean = false,
 )
 
 /**
@@ -69,6 +94,7 @@ class Session(
     private val random: Random,
     private val batteryPct: () -> Int,
     private val events: SessionEvents,
+    private val keyRandom: SecureRandom = SecureRandom(),
 ) : MeshListener {
     val playout = Playout(codecs)
     val bitrate = BitratePolicy()
@@ -91,6 +117,19 @@ class Session(
     private var ownFixAtMs = 0L
     private val linkQuality = HashMap<PeerId, LinkQuality>()
     private var periods = 0
+    private val peerKeys = PeerKeys(RiderKeyPair(keyRandom))
+    private val succession = KeySuccession(REKEY_GRACE_MS)
+    private val pendingRemovals = LinkedHashSet<Int>()
+    private var secret = identity.groupSecret.copyOf()
+
+    /** The current group secret: the QR's, until a rider changes the key. */
+    val groupSecret: ByteArray get() = secret.copyOf()
+
+    /**
+     * Sends voice to this rider alone, or to everyone when null. Until the rider's key is known
+     * nothing is sent, never the group.
+     */
+    var privateTarget: Int? = null
 
     /**
      * Battery saver: holds the low bitrate and measures neighbour round trips less often.
@@ -110,7 +149,21 @@ class Session(
     }
 
     /** Sends one encoded voice frame from the local microphone. */
-    fun sendVoice(packet: ByteArray) = router.sendVoice(packet, bitrate.isLow)
+    fun sendVoice(packet: ByteArray) {
+        val to = privateTarget ?: return router.sendVoice(packet, bitrate.isLow)
+        val aead = pairCipher(to, outgoing = true, PairKeys.Purpose.PRIVATE_VOICE) ?: return
+        router.sendVoice(packet, bitrate.isLow, PrivateTarget(to, aead))
+    }
+
+    /**
+     * Replaces the group key with one every other reachable rider gets, except [rider]. Riders who
+     * are out of range, or whose key is unknown (apps before 0.6.0), are left out too; [snapshot]
+     * shows which ([RiderSnapshot.lost], [RiderSnapshot.hasKey]).
+     */
+    fun removeRider(rider: Int) {
+        pendingRemovals += rider
+        issueKeyUpdate()
+    }
 
     /** Records this phone's latest position, taken at [fixAtMs] on the session clock; null clears it. */
     fun setLocation(fix: GeoFix?, fixAtMs: Long) {
@@ -131,6 +184,7 @@ class Session(
         if (!batterySaver || periods % SAVER_PING_EVERY == 0) pingNeighbours(now)
         periods++
         riders.tick(now).forEach(events::onRiderEvent)
+        succession.settle(now)?.let(::onRoundSettled)
         if (bitrate.update(now, worstLossAboutMe)) events.onBitrateChanged(bitrate.bitrate)
         worstLossAboutMe = null
     }
@@ -139,25 +193,30 @@ class Session(
         linkState = linkState,
         neighbours = knownNeighbours.size,
         senderId = router.senderId,
-        riders = riders.snapshot(clock.nowMs(), freshFix()).map { it.copy(link = linkOf(it)) },
+        riders = riders.snapshot(clock.nowMs(), freshFix()).map {
+            it.copy(link = linkOf(it), hasKey = peerKeys.has(it.sender))
+        },
         bitrate = bitrate.bitrate,
         relayed = router.stats.relayed,
         clockSkewMs = lastSkewAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { lastSkewMs },
         foreignVersion = foreignVersionAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { foreignVersion },
         ownFix = freshFix(),
+        privateTarget = privateTarget,
+        privateReady = privateTarget?.let(peerKeys::has) == true,
     )
 
     override fun onVoice(frame: VoiceFrame) {
-        if (!frame.isPrivate) riders.onVoice(clock.nowMs(), frame.sender)
         loss.record(frame.sender, frame.epoch, frame.seq)
-        if (frame.isPrivate) return
-        playout.push(frame.sender, frame.epoch, frame.seq, frame.payload)
+        val payload = if (frame.isPrivate) openPrivate(frame) ?: return else frame.payload
+        riders.onVoice(clock.nowMs(), frame.sender, privately = frame.isPrivate)
+        playout.push(frame.sender, frame.epoch, frame.seq, payload)
     }
 
-    override fun onControl(sender: Int, distance: Int, via: PeerId, message: ControlMessage) {
+    override fun onControl(source: ControlSource, message: ControlMessage) {
+        val sender = source.sender
         when (message) {
-            is ControlMessage.Heartbeat -> onHeartbeat(sender, distance, via, message)
-            is ControlMessage.Ping -> router.sendDirect(via, ControlMessage.Pong(message.token))
+            is ControlMessage.Heartbeat -> onHeartbeat(source, message)
+            is ControlMessage.Ping -> router.sendDirect(source.via, ControlMessage.Pong(message.token))
             is ControlMessage.Pong -> onPong(message.token)
             is ControlMessage.Signal -> GroupSignal.fromCode(message.code)?.let { events.onSignal(riders.nameOf(sender), it) }
             is ControlMessage.Sos ->
@@ -165,6 +224,7 @@ class Session(
                     riders.snapshot(clock.nowMs(), freshFix()).firstOrNull { it.sender == sender }
                         ?.let { events.onSos(it, message.active) }
                 }
+            is ControlMessage.KeyUpdate -> onKeyUpdate(source, message)
             is ControlMessage.Unsupported -> Unit // the router never delivers these
         }
     }
@@ -200,9 +260,11 @@ class Session(
         router.changeSenderId(random.nextInt(0x10000))
     }
 
-    private fun onHeartbeat(sender: Int, distance: Int, via: PeerId, heartbeat: ControlMessage.Heartbeat) {
-        riders.onHeartbeat(clock.nowMs(), sender, distance, heartbeat)
-        if (distance == 1) neighbourSenders[via] = sender
+    private fun onHeartbeat(source: ControlSource, heartbeat: ControlMessage.Heartbeat) {
+        val sender = source.sender
+        riders.onHeartbeat(clock.nowMs(), sender, source.distance, heartbeat)
+        heartbeat.publicKey?.let { peerKeys.announce(sender, source.bootId, it.value) }
+        if (source.distance == 1) neighbourSenders[source.via] = sender
         heartbeat.lossReports.filter { it.sender == router.senderId }.forEach {
             worstLossAboutMe = maxOf(worstLossAboutMe ?: 0, it.lossPct)
         }
@@ -217,8 +279,72 @@ class Session(
     private fun heartbeat() {
         val hb = ControlMessage.Heartbeat(
             router.epochs, identity.riderName, batteryPct(), loss.drainReports(), sharedLocation(),
+            Bytes(peerKeys.ownPublicKey),
         )
         router.broadcast(hb)
+    }
+
+    private fun pairCipher(other: Int, outgoing: Boolean, purpose: PairKeys.Purpose): Aead? =
+        peerKeys.cipher(router.senderId, other, outgoing, purpose)
+
+    private fun openPrivate(frame: VoiceFrame): ByteArray? {
+        if (PrivateVoice.recipientOf(frame.payload) != router.senderId) return null
+        val aead = pairCipher(frame.sender, outgoing = false, PairKeys.Purpose.PRIVATE_VOICE) ?: return null
+        return PrivateVoice.open(aead, VoiceNonce.build(frame.epoch, frame.sender, frame.seq), frame.payload)
+    }
+
+    private fun issueKeyUpdate() {
+        val removed = pendingRemovals.take(ControlCodec.MAX_REMOVED)
+        val recipients = riders.snapshot(clock.nowMs())
+            .filter { !it.lost && it.sender !in removed && peerKeys.has(it.sender) }
+            .take(ControlCodec.MAX_GRANTS)
+        val newSecret = ByteArray(GroupKeys.SECRET_SIZE).also(keyRandom::nextBytes)
+        val nonce = ByteArray(ControlCodec.GRANT_NONCE_SIZE).also(keyRandom::nextBytes)
+        val parent = router.keyTag
+        val grants = recipients.mapNotNull { r ->
+            val aead = pairCipher(r.sender, outgoing = true, PairKeys.Purpose.KEY_UPDATE) ?: return@mapNotNull null
+            KeyGrant(r.sender, Bytes(aead.seal(nonce, grantAad(parent, r.sender, removed), newSecret)))
+        }
+        router.broadcast(ControlMessage.KeyUpdate(removed, Bytes(nonce), grants))
+        val members = grants.map { it.recipient }.toSet() + router.senderId
+        consider(KeyOffer(router.senderId, parent, removed, members, newSecret))
+    }
+
+    private fun onKeyUpdate(source: ControlSource, update: ControlMessage.KeyUpdate) {
+        val grant = update.grants.firstOrNull { it.recipient == router.senderId }
+        // A grant that does not open was not sealed by the holder of the issuer's announced key.
+        val granted = grant?.let { openGrant(source, update, it) ?: return }
+        val members = update.grants.map { it.recipient }.toSet() + source.sender
+        consider(KeyOffer(source.sender, source.keyTag, update.removed, members, granted))
+    }
+
+    private fun openGrant(source: ControlSource, update: ControlMessage.KeyUpdate, grant: KeyGrant): ByteArray? {
+        val aead = pairCipher(source.sender, outgoing = false, PairKeys.Purpose.KEY_UPDATE) ?: return null
+        val aad = grantAad(source.keyTag, grant.recipient, update.removed)
+        return aead.open(update.nonce.value, aad, grant.sealed.value)?.takeIf { it.size == GroupKeys.SECRET_SIZE }
+    }
+
+    private fun consider(offer: KeyOffer) {
+        val leader = succession.consider(offer, router.keyTag, clock.nowMs()) ?: return
+        leader.secret?.let { adopt(it, leader) } // otherwise this phone is out, unless a lower id grants it
+    }
+
+    private fun adopt(newSecret: ByteArray, offer: KeyOffer) {
+        secret = newSecret.copyOf()
+        router.rekey(GroupKeys.derive(newSecret), offer.members)
+        val gone = riders.snapshot(clock.nowMs()).filter { it.sender !in offer.members }
+        gone.forEach { riders.forget(it.sender) }
+        if (privateTarget !in offer.members) privateTarget = null
+        val (removed, leftOut) = gone.partition { it.sender in offer.removed }
+        events.onGroupKeyChanged(groupSecret, removed.map { it.name }, leftOut.map { it.name })
+        heartbeat()
+    }
+
+    private fun onRoundSettled(winner: KeyOffer) {
+        router.finishRekey()
+        if (winner.secret == null) return events.onExcluded(removed = router.senderId in winner.removed)
+        pendingRemovals.retainAll(winner.members)
+        if (pendingRemovals.isNotEmpty()) issueKeyUpdate()
     }
 
     private fun linkOf(rider: RiderSnapshot): LinkQuality? {
@@ -246,6 +372,17 @@ class Session(
         private const val PING_TIMEOUT_MS = 5_000L
         private const val SKEW_WARNING_MS = 10_000L
         private const val SAVER_PING_EVERY = 5
+
+        /** How long a key change waits for competing changes and accepts the replaced key. */
+        const val REKEY_GRACE_MS = 10_000L
+
+        /** Binds a grant to the key it replaces, its recipient and the riders it removes. */
+        private fun grantAad(parentTag: Long, recipient: Int, removed: List<Int>): ByteArray =
+            ByteBuffer.allocate(Long.SIZE_BYTES + Short.SIZE_BYTES * (1 + removed.size)).apply {
+                putLong(parentTag)
+                putShort(recipient.toShort())
+                removed.forEach { putShort(it.toShort()) }
+            }.array()
 
         /** Older fixes are not shared or used for distances: at riding speed they are far off. */
         const val MAX_FIX_AGE_MS = 30_000L

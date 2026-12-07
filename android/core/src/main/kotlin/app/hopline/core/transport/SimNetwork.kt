@@ -123,6 +123,16 @@ class SimTransport internal constructor(
         to.forEach { network.transmit(id, it, bytes) }
     }
 
+    /** The group tag this node advertises; the simulator links nodes by hand and ignores it. */
+    var groupTag: ByteArray? = null
+        private set
+
+    override fun disconnect(peer: PeerId) = network.disconnect(id, peer)
+
+    override fun retag(groupTag: ByteArray) {
+        this.groupTag = groupTag.copyOf()
+    }
+
     /** Reports a re-rated link to [peer], as a radio would after switching medium. */
     fun reportLinkQuality(peer: PeerId, quality: LinkQuality) {
         listener?.onLinkQuality(peer, quality)

@@ -19,6 +19,8 @@ of the group can hear the leader through the phones in between. No internet, no 
 - Per-rider volume and mute (tap a rider), a voice-activation sensitivity slider, optional
   RNNoise noise reduction, a battery saver, a link-speed hint for direct links, and a summary of
   the last ride on the home screen.
+- Private talk to one rider, and removing a rider from the group (the key changes for everyone
+  else in range), from the rider's sheet.
 - Mute from the notification or a Quick Settings tile (**Hopline mic**); in push-to-talk mode the
   notification has a Talk button. The headset play/pause button can talk or mute (experimental,
   off by default, in the ride settings).
@@ -202,6 +204,17 @@ Use phones A, B and C. Run the phone setup above on all three. Record the Androi
       `drain_pct_per_hour` in the battery logs.
 - [ ] After leaving a ride, the home screen shows *Last ride* with the riders heard; check it
       against the ride.
+
+**Private talk and removing a rider (four phones A, B, C, D, all 0.6.0)**
+- [ ] On A, tap C, *Talk only to C*. A's banner says only C hears. C hears A and sees "Talking to
+      you privately"; B and D hear nothing from A. *Talk to all* returns to the group.
+- [ ] Put B between A and C (A–B–C chain): private talk from A still reaches C through B.
+- [ ] On A, remove D. The dialog names nobody else. Within about 10 s D's ride ends with "A rider
+      removed you"; A, B and C still hear each other; A's QR now shows a new code and Rejoin
+      works with it. D's old QR no longer connects.
+- [ ] With D out of range, remove C: the dialog names D as cut off; afterwards D needs the new QR.
+- [ ] A 0.5.0 phone in the group is named as "Hopline older than 0.6.0" in the dialog and is cut
+      off by any removal.
 
 **Location and help (outdoors)**
 - [ ] Turn on *Share my location* on A and B (ride settings) and allow precise location. Once both

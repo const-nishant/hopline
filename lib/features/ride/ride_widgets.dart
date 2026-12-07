@@ -56,13 +56,16 @@ class RiderTile extends StatelessWidget {
       null => '',
     };
     final muted = rider.mutedHere ? ' · muted for you' : '';
+    final private = rider.talkingPrivately ? 'Talking to you privately · ' : '';
     return ListTile(
       minTileHeight: 64,
       onTap: onTap,
       leading: Icon(
         rider.lost
             ? Icons.warning_amber
-            : (rider.talking ? Icons.graphic_eq : Icons.person),
+            : (rider.talkingPrivately
+                  ? Icons.lock
+                  : (rider.talking ? Icons.graphic_eq : Icons.person)),
         color: rider.lost
             ? AppTheme.alertRed
             : (rider.talking ? AppTheme.talkGreen : Colors.white),
@@ -73,7 +76,7 @@ class RiderTile extends StatelessWidget {
         style: const TextStyle(fontSize: 20),
       ),
       subtitle: Text(
-        rider.lost ? 'Lost: out of range' : '$hops$link$battery$muted',
+        rider.lost ? 'Lost: out of range' : '$private$hops$link$battery$muted',
         style: TextStyle(
           color: rider.lost ? AppTheme.alertRed : AppTheme.muted,
         ),
@@ -134,6 +137,42 @@ class WarningBanner extends StatelessWidget {
             fontSize: 16,
             fontWeight: FontWeight.w600,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown while this phone talks to one rider only, with a way back to the whole group.
+class PrivateTalkBanner extends StatelessWidget {
+  const PrivateTalkBanner({
+    required this.target,
+    required this.onStop,
+    super.key,
+  });
+
+  final PrivateTarget target;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final name = target.name.isEmpty ? 'Rider ${target.id}' : target.name;
+    final text = target.ready
+        ? 'Only $name hears you.'
+        : "Waiting for $name's phone. Nothing is sent until it answers.";
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        width: double.infinity,
+        color: AppTheme.panel,
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            const Icon(Icons.lock, color: AppTheme.talkGreen),
+            const SizedBox(width: 12),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 16))),
+            TextButton(onPressed: onStop, child: const Text('Talk to all')),
+          ],
         ),
       ),
     );

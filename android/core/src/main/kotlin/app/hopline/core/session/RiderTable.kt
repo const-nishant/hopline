@@ -26,6 +26,10 @@ data class RiderSnapshot(
     val sos: Boolean = false,
     /** For a direct neighbour, how much its radio link can carry, once the radio has said. */
     val link: LinkQuality? = null,
+    /** The rider's voice is addressed to this phone alone. */
+    val talkingPrivately: Boolean = false,
+    /** The rider announced a key (0.6.0 on), so private talk and key changes can reach them. */
+    val hasKey: Boolean = false,
 )
 
 /** A rider went silent long enough to be considered out of range, or came back. */
@@ -56,6 +60,7 @@ class RiderTable(
         var batteryPct = 0
         var lastHeard = 0L
         var lastVoice = Long.MIN_VALUE / 2
+        var lastVoicePrivate = false
         var lost = false
         var rttMs: Long? = null
         var fix: GeoFix? = null
@@ -78,9 +83,10 @@ class RiderTable(
     }
 
     /** Voice only counts for riders already introduced by a heartbeat. */
-    fun onVoice(nowMs: Long, sender: Int) {
+    fun onVoice(nowMs: Long, sender: Int, privately: Boolean = false) {
         val r = riders[sender] ?: return
         r.lastVoice = nowMs
+        r.lastVoicePrivate = privately
         r.lastHeard = nowMs
     }
 
@@ -112,19 +118,21 @@ class RiderTable(
     /** [own] is this phone's latest position, if known. */
     fun snapshot(nowMs: Long, own: GeoFix? = null): List<RiderSnapshot> = riders.values.map { r ->
         while (r.beats.isNotEmpty() && nowMs - r.beats.first() > lostAfterMs) r.beats.removeFirst()
+        val talking = nowMs - r.lastVoice < talkingHoldMs
         RiderSnapshot(
             sender = r.sender,
             name = r.name,
             hops = r.hops,
             signalBars = if (r.lost) 0 else bars(r),
             batteryPct = r.batteryPct,
-            talking = nowMs - r.lastVoice < talkingHoldMs,
+            talking = talking,
             lost = r.lost,
             rttMs = r.rttMs,
             distanceM = own?.let { me -> r.fix?.let { Geo.distanceM(me, it).toInt() } },
             bearingDeg = own?.let { me -> r.fix?.let { Geo.bearingDeg(me, it).toInt() } },
             locationAgeS = r.fix?.let { ((nowMs - r.fixAtMs) / 1000).toInt() },
             sos = r.sos,
+            talkingPrivately = talking && r.lastVoicePrivate,
         )
     }
 

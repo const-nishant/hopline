@@ -44,6 +44,17 @@ class LastRideCard extends ConsumerWidget {
               'Last ride: ${formatDuration(summary.duration)} from $started',
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
+            if (summary.endedBecause case final reason?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  reason,
+                  style: const TextStyle(
+                    color: AppTheme.amber,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             for (final line in summaryLines(summary))
               Padding(

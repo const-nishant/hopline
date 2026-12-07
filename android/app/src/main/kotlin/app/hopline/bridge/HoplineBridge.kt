@@ -111,6 +111,16 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
                 result.success(null)
             }
             "lastRideSummary" -> result.success(prefs.lastRideSummary?.let(::summaryMap))
+            "setPrivateTarget" -> {
+                HoplineService.controller?.setPrivateTarget(call.argument<Int>("rider"))
+                result.success(null)
+            }
+            "removeRider" -> {
+                val rider = call.argument<Int>("rider") ?: return result.error("bad_rider", "rider missing", null)
+                val ride = HoplineService.controller ?: return result.error("no_ride", "no ride is running", null)
+                ride.removeRider(rider)
+                result.success(null)
+            }
             "setMuted" -> {
                 HoplineService.controller?.setMuted(call.argument<Boolean>("muted") == true)
                 result.success(null)
@@ -177,6 +187,7 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
         "audioQualityPct" to s.audioQualityPct,
         "batteryUsedPct" to s.batteryUsedPct,
         "relayed" to s.relayed,
+        "endedBecause" to s.endedBecause,
     )
 
     private companion object {

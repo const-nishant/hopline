@@ -28,12 +28,21 @@ class VoiceFrame(
     val isPrivate: Boolean = false,
 )
 
+/**
+ * Where a verified control message came from.
+ *
+ * @property distance radio hops the message travelled.
+ * @property via the neighbour it arrived from.
+ * @property bootId the sender's boot, which tells a restarted phone from a replay.
+ * @property keyTag group tag of the key that opened it: the current key, or one just replaced.
+ */
+data class ControlSource(val sender: Int, val distance: Int, val via: PeerId, val bootId: Long, val keyTag: Long)
+
 /** Receives verified traffic and link events from a [MeshRouter], on the router's thread. */
 interface MeshListener {
     fun onVoice(frame: VoiceFrame)
 
-    /** [distance] is the number of radio hops the message travelled; [via] is the neighbour it came from. */
-    fun onControl(sender: Int, distance: Int, via: PeerId, message: ControlMessage)
+    fun onControl(source: ControlSource, message: ControlMessage)
 
     fun onNeighboursChanged(peers: Set<PeerId>)
 
@@ -72,6 +81,9 @@ class RouterStats {
  * Control messages of types added by newer versions are verified and relayed like any other, but
  * not delivered here. Private voice is delivered flagged, so the session can count it for loss.
  *
+ * After [rekey], packets under the replaced keys are still accepted from the new key's members
+ * until [finishRekey], so frames in flight and competing key updates are not lost.
+ *
  * Control messages more than [MAX_CLOCK_SKEW_MS] away from this phone's wall clock are rejected,
  * so traffic recorded on an earlier ride with the same group key cannot be replayed later.
  *
@@ -95,8 +107,17 @@ class MeshRouter(
 
     val stats = RouterStats()
 
-    private val voiceAead = Aead(keys.voiceKey)
-    private val controlAead = Aead(keys.controlKey)
+    /** One group key with its ciphers. */
+    private class KeySet(keys: GroupKeys) {
+        val voice = Aead(keys.voiceKey)
+        val control = Aead(keys.controlKey)
+        val tag = tagOf(keys.groupTag)
+    }
+
+    private var current = KeySet(keys)
+    private val retired = ArrayDeque<KeySet>()
+    private var graceSenders: Set<Int> = emptySet()
+    private val unverified = HashSet<PeerId>()
     private val outbound = OutboundStream(random)
     private val epochBook = EpochBook()
     private val voiceSeen = DedupCache<Long>(DedupCache.DEFAULT_CAPACITY)
@@ -109,6 +130,36 @@ class MeshRouter(
 
     val neighbours: Set<PeerId> get() = transport.peers
 
+    /** Group tag of the key this phone sends with. */
+    val keyTag: Long get() = current.tag
+
+    /**
+     * Sends with [keys] from now on. The replaced keys stay readable for packets from [members]
+     * until [finishRekey]; neighbours connected now must prove they hold the new key by then.
+     */
+    fun rekey(keys: GroupKeys, members: Set<Int>) {
+        retired.addFirst(current)
+        while (retired.size > MAX_RETIRED_KEYS) retired.removeLast()
+        current = KeySet(keys)
+        graceSenders = members
+        unverified.clear()
+        unverified += transport.peers
+        transport.retag(keys.groupTag)
+    }
+
+    /**
+     * Stops reading the replaced keys and disconnects every neighbour that sent nothing under the
+     * new key since [rekey], such as a removed rider's phone. Returns those neighbours.
+     */
+    fun finishRekey(): Set<PeerId> {
+        retired.clear()
+        graceSenders = emptySet()
+        val silent = unverified intersect transport.peers
+        unverified.clear()
+        silent.forEach(transport::disconnect)
+        return silent
+    }
+
     fun start() = transport.start(this)
 
     fun stop() = transport.stop()
@@ -119,14 +170,19 @@ class MeshRouter(
         ownSenderIds += senderId
     }
 
-    /** Encrypts one encoded voice payload and sends it to every neighbour. */
-    fun sendVoice(payload: ByteArray, lowBitrate: Boolean) {
+    /**
+     * Encrypts one encoded voice payload and sends it to every neighbour; with a [target], only
+     * that rider can play it.
+     */
+    fun sendVoice(payload: ByteArray, lowBitrate: Boolean, target: PrivateTarget? = null) {
         val slot = outbound.next()
         var flags = if (slot.keyPhase == 1) Flags.KEY_PHASE else 0
         if (lowBitrate) flags = flags or Flags.LOW_BITRATE
+        if (target != null) flags = flags or Flags.PRIVATE
         val header = PacketHeader(PacketCodec.VERSION, flags, senderId, slot.seq, PacketCodec.MAX_HOPS)
         val nonce = VoiceNonce.build(slot.epoch, senderId, slot.seq)
-        val body = voiceAead.seal(nonce, PacketCodec.aad(header), payload)
+        val inner = if (target != null) PrivateVoice.seal(target, nonce, payload) else payload
+        val body = current.voice.seal(nonce, PacketCodec.aad(header), inner)
         transport.send(transport.peers, PacketCodec.encode(Packet(header, body)))
     }
 
@@ -165,13 +221,13 @@ class MeshRouter(
         val seenHops = voiceSeen.hopsFor(key)
         if (seenHops != null) {
             stats.duplicates++
-            if (h.hops > seenHops && openVoice(packet) != null) {
+            if (h.hops > seenHops && openVoice(from, packet) != null) {
                 voiceSeen.record(key, h.hops)
                 relay(from, packet)
             }
             return
         }
-        val payload = openVoice(packet)
+        val payload = openVoice(from, packet)
         if (payload == null || !epochBook.acceptSeq(h.sender, h.keyPhase, h.seq)) {
             stats.rejected++
             return
@@ -185,11 +241,12 @@ class MeshRouter(
     }
 
     private fun receiveControl(from: PeerId, packet: Packet) {
-        val envelope = openControl(packet)
-        if (envelope == null) {
+        val opened = openControl(from, packet)
+        if (opened == null) {
             stats.rejected++
             return
         }
+        val (envelope, keyTag) = opened
         val h = packet.header
         if (h.sender in ownSenderIds) {
             if (envelope.bootId != bootId && h.sender == senderId) listener.onSenderIdCollision()
@@ -220,24 +277,41 @@ class MeshRouter(
         if (message !is ControlMessage.Unsupported) {
             stats.delivered++
             if (message is ControlMessage.Heartbeat) applyEpochs(h.sender, message.epochs)
-            listener.onControl(h.sender, distanceOf(h.hops), from, message)
+            listener.onControl(ControlSource(h.sender, distanceOf(h.hops), from, envelope.bootId, keyTag), message)
         }
         relay(from, packet)
     }
 
-    private fun openVoice(packet: Packet): ByteArray? {
+    private fun openVoice(from: PeerId, packet: Packet): ByteArray? {
         val h = packet.header
         val epoch = epochBook.epoch(h.sender, h.keyPhase) ?: return null
-        return voiceAead.open(VoiceNonce.build(epoch, h.sender, h.seq), PacketCodec.aad(h), packet.body)
+        val nonce = VoiceNonce.build(epoch, h.sender, h.seq)
+        val aad = PacketCodec.aad(h)
+        return openWithAnyKey(from, h.sender) { it.voice.open(nonce, aad, packet.body) }?.first
     }
 
-    private fun openControl(packet: Packet): ControlEnvelope? {
+    private fun openControl(from: PeerId, packet: Packet): Pair<ControlEnvelope, Long>? {
         val body = packet.body
         if (body.size < Aead.NONCE_SIZE + PacketCodec.TAG_SIZE) return null
         val nonce = body.copyOfRange(0, Aead.NONCE_SIZE)
         val sealed = body.copyOfRange(Aead.NONCE_SIZE, body.size)
-        val plain = controlAead.open(nonce, PacketCodec.aad(packet.header), sealed) ?: return null
-        return ControlCodec.decode(plain)
+        val aad = PacketCodec.aad(packet.header)
+        val (plain, keyTag) = openWithAnyKey(from, packet.header.sender) { it.control.open(nonce, aad, sealed) } ?: return null
+        return ControlCodec.decode(plain)?.let { it to keyTag }
+    }
+
+    /**
+     * Tries the current key, then, for members of the new key only, the keys it just replaced.
+     * Returns the plaintext and the tag of the key that opened it.
+     */
+    private fun openWithAnyKey(from: PeerId, sender: Int, open: (KeySet) -> ByteArray?): Pair<ByteArray, Long>? {
+        open(current)?.let {
+            unverified -= from
+            return it to current.tag
+        }
+        if (sender !in graceSenders) return null
+        for (keys in retired) open(keys)?.let { return it to keys.tag }
+        return null
     }
 
     private fun sealControl(message: ControlMessage, hops: Int): ByteArray {
@@ -245,7 +319,7 @@ class MeshRouter(
         val header = PacketHeader(PacketCodec.VERSION, Flags.CONTROL, senderId, (counter and 0xFFFF).toInt(), hops)
         val nonce = ByteArray(Aead.NONCE_SIZE).also(random::nextBytes)
         val plain = ControlCodec.encode(ControlEnvelope(bootId, counter, wallClock.nowMs(), message))
-        val body = nonce + controlAead.seal(nonce, PacketCodec.aad(header), plain)
+        val body = nonce + current.control.seal(nonce, PacketCodec.aad(header), plain)
         return PacketCodec.encode(Packet(header, body))
     }
 
@@ -273,5 +347,9 @@ class MeshRouter(
     companion object {
         const val MAX_CLOCK_SKEW_MS = 5 * 60_000L
         private const val CONTROL_DEDUP_CAPACITY = 128
+        private const val MAX_RETIRED_KEYS = 3
+
+        /** A group tag as a number, to compare keys cheaply. */
+        fun tagOf(groupTag: ByteArray): Long = groupTag.fold(0L) { acc, b -> (acc shl 8) or (b.toLong() and 0xFF) }
     }
 }

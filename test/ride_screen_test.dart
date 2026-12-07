@@ -254,6 +254,142 @@ void main() {
     expect(calls.single.arguments, {'rider': 7, 'volume': 0.0});
   });
 
+  testWidgets('private talk starts from the rider sheet and shows a banner', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    const asha = Rider(
+      id: 7,
+      name: 'Asha',
+      hops: 1,
+      signal: 4,
+      battery: 60,
+      talking: true,
+      lost: false,
+      hasKey: true,
+      talkingPrivately: true,
+    );
+    await _pump(
+      tester,
+      const RideStatus(
+        running: true,
+        riders: [asha],
+        privateTarget: PrivateTarget(id: 7, name: 'Asha', ready: false),
+      ),
+    );
+    expect(find.textContaining('Waiting for Asha'), findsOneWidget);
+    expect(find.textContaining('Talking to you privately'), findsOneWidget);
+
+    await tester.tap(find.text('Talk to all'));
+    expect(calls.single.arguments, {'rider': null});
+
+    await tester.ensureVisible(find.text('Asha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Talk to everyone again'));
+    expect(calls.last.method, 'setPrivateTarget');
+    expect(calls.last.arguments, {'rider': null});
+  });
+
+  testWidgets('removing a rider names everyone else who will be cut off', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(
+      tester,
+      const RideStatus(
+        running: true,
+        riders: [
+          Rider(
+            id: 7,
+            name: 'Asha',
+            hops: 1,
+            signal: 4,
+            battery: 60,
+            talking: false,
+            lost: false,
+            hasKey: true,
+          ),
+          Rider(
+            id: 8,
+            name: 'Old',
+            hops: 1,
+            signal: 4,
+            battery: 60,
+            talking: false,
+            lost: false,
+          ),
+          Rider(
+            id: 9,
+            name: 'Far',
+            hops: 2,
+            signal: 0,
+            battery: 60,
+            talking: false,
+            lost: true,
+            hasKey: true,
+          ),
+        ],
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Asha'), 200);
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove from ride…'));
+    await tester.tap(find.text('Remove from ride…'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Remove Asha?'), findsOneWidget);
+    expect(find.text('• Old (Hopline older than 0.6.0)'), findsOneWidget);
+    expect(find.text('• Far (out of range)'), findsOneWidget);
+    await tester.tap(find.text('Remove Asha'));
+    await tester.pumpAndSettle();
+    expect(calls.single.method, 'removeRider');
+    expect(calls.single.arguments, {'rider': 7});
+  });
+
+  testWidgets('a rider on an old app cannot be talked to privately', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const RideStatus(
+        running: true,
+        riders: [
+          Rider(
+            id: 8,
+            name: 'Old',
+            hops: 1,
+            signal: 4,
+            battery: 60,
+            talking: false,
+            lost: false,
+          ),
+        ],
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Old'), 200);
+    await tester.tap(find.text('Old'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('older than 0.6.0'), findsOneWidget);
+    expect(find.textContaining('Talk only to'), findsNothing);
+  });
+
   testWidgets('a rider calling for help is shown with distance and direction', (
     tester,
   ) async {
