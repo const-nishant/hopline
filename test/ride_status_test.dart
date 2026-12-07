@@ -16,6 +16,7 @@ void main() {
       'route': 'bluetooth',
       'bitrate': 16000,
       'clockSkewMinutes': -20,
+      'foreignVersion': 1,
       'riders': [
         {
           'id': 7,
@@ -47,6 +48,7 @@ void main() {
     expect(status.riders.first.rttMs, 42);
     expect(status.lostRiders.single.name, 'Meera');
     expect(status.clockSkewMinutes, -20);
+    expect(status.foreignVersion, 1);
   });
 
   test('a stopped service parses as idle', () {

@@ -149,6 +149,7 @@ class SessionController(context: Context, private val group: GroupConfig, initia
         "bitrate" to s.bitrate,
         "relayed" to s.relayed,
         "clockSkewMinutes" to s.clockSkewMs?.let { Math.round(it / 60_000.0).toInt() },
+        "foreignVersion" to s.foreignVersion,
         "riders" to s.riders.map {
             mapOf(
                 "id" to it.sender,

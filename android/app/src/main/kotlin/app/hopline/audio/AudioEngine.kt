@@ -91,7 +91,7 @@ class AudioEngine(
 
     private fun openTrack(): AudioTrack {
         val minBytes = AudioTrack.getMinBufferSize(
-            AudioFormat.SAMPLE_RATE, AndroidAudioFormat.CHANNEL_OUT_MONO, AndroidAudioFormat.ENCODING_PCM_16BIT,
+            AudioFormat.PLAYBACK_RATE, AndroidAudioFormat.CHANNEL_OUT_MONO, AndroidAudioFormat.ENCODING_PCM_16BIT,
         )
         return AudioTrack.Builder()
             .setAudioAttributes(
@@ -102,12 +102,12 @@ class AudioEngine(
             )
             .setAudioFormat(
                 AndroidAudioFormat.Builder()
-                    .setSampleRate(AudioFormat.SAMPLE_RATE)
+                    .setSampleRate(AudioFormat.PLAYBACK_RATE)
                     .setChannelMask(AndroidAudioFormat.CHANNEL_OUT_MONO)
                     .setEncoding(AndroidAudioFormat.ENCODING_PCM_16BIT)
                     .build(),
             )
-            .setBufferSizeInBytes(maxOf(minBytes, FRAME_BYTES * 2))
+            .setBufferSizeInBytes(maxOf(minBytes, AudioFormat.PLAYBACK_FRAME_SAMPLES * 2 * 2))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
@@ -160,8 +160,8 @@ class AudioEngine(
      * frame each time the track underruns.
      */
     private fun playoutLoop(track: AudioTrack) {
-        setOutputFrames(track, INITIAL_OUTPUT_FRAMES * AudioFormat.FRAME_SAMPLES)
-        val silence = ShortArray(AudioFormat.FRAME_SAMPLES)
+        setOutputFrames(track, INITIAL_OUTPUT_FRAMES * AudioFormat.PLAYBACK_FRAME_SAMPLES)
+        val silence = ShortArray(AudioFormat.PLAYBACK_FRAME_SAMPLES)
         var underruns = track.underrunCount
         var playing = false
         var silentTicks = 0
@@ -204,14 +204,14 @@ class AudioEngine(
 
     private fun growOnUnderrun(track: AudioTrack, seen: Int): Int {
         val now = track.underrunCount
-        if (now > seen) setOutputFrames(track, track.bufferSizeInFrames + AudioFormat.FRAME_SAMPLES)
+        if (now > seen) setOutputFrames(track, track.bufferSizeInFrames + AudioFormat.PLAYBACK_FRAME_SAMPLES)
         return now
     }
 
     /** Uses [frames] of the track's buffer (clamped by the platform to its capacity). */
     private fun setOutputFrames(track: AudioTrack, frames: Int) {
         val actual = track.setBufferSizeInFrames(frames)
-        if (actual > 0) outputBufferMs = actual * 1000 / AudioFormat.SAMPLE_RATE
+        if (actual > 0) outputBufferMs = actual * 1000 / AudioFormat.PLAYBACK_RATE
     }
 
     private companion object {

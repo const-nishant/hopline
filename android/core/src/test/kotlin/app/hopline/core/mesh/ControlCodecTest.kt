@@ -27,11 +27,24 @@ class ControlCodecTest {
     }
 
     @Test
-    fun `truncated or unknown input is rejected`() {
+    fun `truncated input is rejected`() {
         val bytes = ControlCodec.encode(ControlEnvelope(1, 2, 3, heartbeat))
         assertNull(ControlCodec.decode(bytes.copyOf(bytes.size - 1)))
-        assertNull(ControlCodec.decode(bytes.copyOf().also { it[0] = 9 }))
         assertNull(ControlCodec.decode(ByteArray(0)))
+    }
+
+    @Test
+    fun `types from newer versions decode as unsupported so they can be relayed`() {
+        val bytes = ControlCodec.encode(ControlEnvelope(1, 2, 3, ControlMessage.Ping(5))).also { it[0] = 42 }
+        assertEquals(ControlEnvelope(1, 2, 3, ControlMessage.Unsupported(42)), ControlCodec.decode(bytes))
+    }
+
+    @Test
+    fun `heartbeat extensions from newer versions are skipped`() {
+        val env = ControlEnvelope(1, 2, 3, heartbeat)
+        val extended = ControlCodec.encode(env) + byteArrayOf(77, 3, 1, 2, 3, 78, 0)
+        assertEquals(env, ControlCodec.decode(extended))
+        assertNull(ControlCodec.decode(ControlCodec.encode(env) + byteArrayOf(77, 5, 1)), "truncated extension")
     }
 
     @Test

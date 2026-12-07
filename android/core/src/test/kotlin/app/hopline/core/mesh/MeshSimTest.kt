@@ -1,7 +1,13 @@
 package app.hopline.core.mesh
 
 import app.hopline.core.Clock
+import app.hopline.core.crypto.Aead
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.crypto.VoiceNonce
+import app.hopline.core.packet.Flags
+import app.hopline.core.packet.Packet
+import app.hopline.core.packet.PacketCodec
+import app.hopline.core.packet.PacketHeader
 import app.hopline.core.transport.LinkProfile
 import app.hopline.core.transport.LinkState
 import app.hopline.core.transport.PeerId
@@ -26,6 +32,8 @@ private class Rider(
     val voice = mutableListOf<VoiceFrame>()
     val heartbeatDistance = HashMap<Int, Int>()
     val skews = mutableListOf<Long>()
+    val otherControl = mutableListOf<ControlMessage>()
+    val foreignVersions = mutableListOf<Int>()
     var router = newRouter(bootId = 1, seed = sender.toLong())
 
     fun restart(bootId: Long) {
@@ -43,7 +51,11 @@ private class Rider(
     }
 
     override fun onControl(sender: Int, distance: Int, via: PeerId, message: ControlMessage) {
-        if (message is ControlMessage.Heartbeat) heartbeatDistance[sender] = distance
+        if (message is ControlMessage.Heartbeat) heartbeatDistance[sender] = distance else otherControl += message
+    }
+
+    override fun onVersionMismatch(version: Int) {
+        foreignVersions += version
     }
 
     override fun onNeighboursChanged(peers: Set<PeerId>) = Unit
@@ -218,6 +230,60 @@ class MeshSimTest {
         assertEquals(n2Before, n2.voice.size, "relay n2 rejected every replayed frame")
         assertEquals(n3Before, n3.voice.size, "nothing replayed reached n3")
         assertEquals(n2Delivered, n2.router.stats.delivered, "no replayed voice or control accepted")
+    }
+
+    /** Seals [plain] as group traffic from a phone that is not one of the simulated riders. */
+    private fun sealedFromOutsider(header: PacketHeader, key: ByteArray, nonce: ByteArray, plain: ByteArray, prefixNonce: Boolean): ByteArray {
+        val sealed = Aead(key).seal(nonce, PacketCodec.aad(header), plain)
+        return PacketCodec.encode(Packet(header, if (prefixNonce) nonce + sealed else sealed))
+    }
+
+    @Test
+    fun `a packet from an older protocol version raises the update warning`() {
+        val r = riders(1)
+        net.connect("old", r[0].id)
+        startAndAnnounce(r)
+        net.node("old").start(Sniffer())
+        val v1 = PacketCodec.encode(Packet(PacketHeader(PacketCodec.VERSION, 0, 7, 1, 4), ByteArray(40))).also { it[0] = 1 }
+        net.node("old").send(listOf(r[0].id), v1)
+        net.advanceBy(100)
+        assertEquals(listOf(1), r[0].foreignVersions)
+    }
+
+    @Test
+    fun `control types from newer versions are relayed onward but not handled`() {
+        val r = riders(2)
+        net.chain(listOf("new", r[0].id, r[1].id, "end"))
+        startAndAnnounce(r)
+        val end = Sniffer().also { net.node("end").start(it) }
+        net.node("new").start(Sniffer())
+        val plain = ControlCodec.encode(ControlEnvelope(77L, 1, net.nowMs(), ControlMessage.Ping(0))).also { it[0] = 42 }
+        val header = PacketHeader(PacketCodec.VERSION, Flags.CONTROL, 999, 1, PacketCodec.MAX_HOPS)
+        val nonce = ByteArray(Aead.NONCE_SIZE) { 1 }
+        net.node("new").send(listOf(r[0].id), sealedFromOutsider(header, GroupKeys.derive(SECRET).controlKey, nonce, plain, prefixNonce = true))
+        net.advanceBy(100)
+
+        assertTrue(r.all { it.otherControl.isEmpty() })
+        assertEquals(1, end.captured.count { PacketCodec.decode(it)?.header?.sender == 999 })
+    }
+
+    @Test
+    fun `private voice is verified and relayed but not played by riders it is not for`() {
+        val r = riders(3)
+        net.chain(r.map { it.id } + "end")
+        startAndAnnounce(r)
+        val end = Sniffer().also { net.node("end").start(it) }
+        val epochs = r[0].router.epochs
+        val seq = 500
+        val flags = Flags.PRIVATE or if (epochs.current == 1) Flags.KEY_PHASE else 0
+        val header = PacketHeader(PacketCodec.VERSION, flags, r[0].sender, seq, PacketCodec.MAX_HOPS)
+        val nonce = VoiceNonce.build(epochs.epoch(epochs.current), r[0].sender, seq)
+        net.node(r[0].id).send(listOf(r[1].id), sealedFromOutsider(header, GroupKeys.derive(SECRET).voiceKey, nonce, ByteArray(30), prefixNonce = false))
+        net.advanceBy(100)
+
+        assertTrue(r.all { it.voice.isEmpty() })
+        val atEnd = end.captured.mapNotNull(PacketCodec::decode).filter { it.header.isPrivate }
+        assertEquals(listOf(PacketCodec.MAX_HOPS - 2), atEnd.map { it.header.hops }, "relayed by both riders")
     }
 
     @Test

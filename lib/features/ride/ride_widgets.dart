@@ -68,15 +68,26 @@ class RiderTile extends StatelessWidget {
   }
 }
 
-/// Warns that a nearby phone's clock is so far off that its messages are being ignored.
-class ClockSkewBanner extends StatelessWidget {
-  const ClockSkewBanner({required this.minutes, super.key});
+/// An amber banner for problems that silently stop riders hearing each other.
+class WarningBanner extends StatelessWidget {
+  const WarningBanner({required this.message, super.key});
 
-  final int minutes;
+  /// Explains the problem and what the rider should do about it.
+  final String message;
+
+  /// Text for a nearby phone whose clock is [minutes] away from this one.
+  static String clockSkew(int minutes) =>
+      "A nearby rider's phone clock is about ${minutes.abs()} min "
+      '${minutes > 0 ? 'ahead of' : 'behind'} yours, so their phone and yours cannot hear each '
+      'other. Turn on automatic date and time on every phone.';
+
+  /// Text for a nearby phone running another protocol version.
+  static const foreignVersion =
+      'A nearby rider has a different version of Hopline, so your phones cannot talk. '
+      'Install the same release on every phone.';
 
   @override
   Widget build(BuildContext context) {
-    final direction = minutes > 0 ? 'ahead of' : 'behind';
     return Semantics(
       liveRegion: true,
       child: Container(
@@ -84,8 +95,7 @@ class ClockSkewBanner extends StatelessWidget {
         color: AppTheme.amber,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         child: Text(
-          "A nearby rider's phone clock is about ${minutes.abs()} min $direction yours, so "
-          'their phone and yours cannot hear each other. Turn on automatic date and time on every phone.',
+          message,
           style: const TextStyle(
             color: Colors.black,
             fontSize: 16,

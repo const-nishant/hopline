@@ -38,6 +38,8 @@ data class SessionSnapshot(
     val relayed: Long,
     /** Recent clock difference to a rider whose messages had to be dropped, or null. */
     val clockSkewMs: Long?,
+    /** Recent protocol version of a neighbour this phone cannot talk to, or null. */
+    val foreignVersion: Int?,
 )
 
 /**
@@ -72,6 +74,8 @@ class Session(
     private var linkState = LinkState.IDLE
     private var lastSkewMs = 0L
     private var lastSkewAt: Long? = null
+    private var foreignVersion = 0
+    private var foreignVersionAt: Long? = null
 
     fun start() = router.start()
 
@@ -101,6 +105,7 @@ class Session(
         bitrate = bitrate.bitrate,
         relayed = router.stats.relayed,
         clockSkewMs = lastSkewAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { lastSkewMs },
+        foreignVersion = foreignVersionAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { foreignVersion },
     )
 
     override fun onVoice(frame: VoiceFrame) {
@@ -114,6 +119,7 @@ class Session(
             is ControlMessage.Heartbeat -> onHeartbeat(sender, distance, via, message)
             is ControlMessage.Ping -> router.sendDirect(via, ControlMessage.Pong(message.token))
             is ControlMessage.Pong -> onPong(message.token)
+            is ControlMessage.Unsupported -> Unit // the router never delivers these
         }
     }
 
@@ -127,6 +133,11 @@ class Session(
 
     override fun onLinkStateChanged(state: LinkState) {
         linkState = state
+    }
+
+    override fun onVersionMismatch(version: Int) {
+        foreignVersion = version
+        foreignVersionAt = clock.nowMs()
     }
 
     override fun onClockSkew(sender: Int, skewMs: Long) {

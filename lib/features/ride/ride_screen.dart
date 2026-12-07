@@ -41,8 +41,10 @@ class RideScreen extends ConsumerWidget {
         child: Column(
           children: [
             if (lost.isNotEmpty) LostBanner(riders: lost),
+            if (status.foreignVersion != null)
+              const WarningBanner(message: WarningBanner.foreignVersion),
             if (status.clockSkewMinutes case final skew?)
-              ClockSkewBanner(minutes: skew),
+              WarningBanner(message: WarningBanner.clockSkew(skew)),
             _LinkStrip(status: status),
             const SizedBox(height: 16),
             TalkButton(

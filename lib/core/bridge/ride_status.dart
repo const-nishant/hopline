@@ -70,6 +70,7 @@ class RideStatus {
     this.bitrate = 0,
     this.riders = const [],
     this.clockSkewMinutes,
+    this.foreignVersion,
   });
 
   factory RideStatus.fromMap(Map<Object?, Object?> m) {
@@ -87,6 +88,9 @@ class RideStatus {
       pushToTalk: m['pushToTalk'] == true,
       route: _string(m['route']),
       bitrate: _int(m['bitrate']),
+      foreignVersion: m['foreignVersion'] is int
+          ? m['foreignVersion'] as int
+          : null,
       clockSkewMinutes: m['clockSkewMinutes'] is int
           ? m['clockSkewMinutes'] as int
           : null,
@@ -121,6 +125,9 @@ class RideStatus {
   /// Set when a nearby rider's messages are being dropped because that phone's clock differs
   /// from this one by more than five minutes; positive means their clock is ahead.
   final int? clockSkewMinutes;
+
+  /// Set when a nearby phone speaks a different Hopline protocol version, so the two cannot talk.
+  final int? foreignVersion;
 
   List<Rider> get lostRiders => [
     for (final r in riders)

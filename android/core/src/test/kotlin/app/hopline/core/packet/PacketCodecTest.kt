@@ -5,6 +5,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PacketCodecTest {
     private val body = ByteArray(40) { it.toByte() }
@@ -24,7 +25,7 @@ class PacketCodecTest {
     fun `wire layout is version flags sender seq hops`() {
         val bytes = PacketCodec.encode(Packet(header, body))
         assertContentEquals(
-            byteArrayOf(1, Flags.KEY_PHASE.toByte(), 0xBE.toByte(), 0xEF.toByte(), 0x12, 0x34, 3),
+            byteArrayOf(PacketCodec.VERSION.toByte(), Flags.KEY_PHASE.toByte(), 0xBE.toByte(), 0xEF.toByte(), 0x12, 0x34, 3),
             bytes.copyOf(PacketCodec.HEADER_SIZE),
         )
     }
@@ -44,9 +45,27 @@ class PacketCodecTest {
     @Test
     fun `rejects other versions, unknown flags and inflated hop counts`() {
         val good = PacketCodec.encode(Packet(header, body))
-        assertNull(PacketCodec.decode(good.copyOf().also { it[0] = 2 }))
+        assertNull(PacketCodec.decode(good.copyOf().also { it[0] = 1 }))
         assertNull(PacketCodec.decode(good.copyOf().also { it[1] = 0x80.toByte() }))
         assertNull(PacketCodec.decode(good.copyOf().also { it[6] = (PacketCodec.MAX_HOPS + 1).toByte() }))
+    }
+
+    @Test
+    fun `packets from another protocol version are recognised for the update warning`() {
+        val good = PacketCodec.encode(Packet(header, body))
+        assertNull(PacketCodec.foreignVersion(good))
+        assertEquals(1, PacketCodec.foreignVersion(good.copyOf().also { it[0] = 1 }))
+        assertEquals(3, PacketCodec.foreignVersion(good.copyOf().also { it[0] = 3 }))
+        assertNull(PacketCodec.foreignVersion(good.copyOf().also { it[0] = 0x47 }), "not a Hopline packet")
+        assertNull(PacketCodec.foreignVersion(ByteArray(3)))
+    }
+
+    @Test
+    fun `private flag is understood and authenticated`() {
+        val private = header.copy(flags = Flags.PRIVATE)
+        val decoded = assertNotNull(PacketCodec.decode(PacketCodec.encode(Packet(private, body))))
+        assertTrue(decoded.header.isPrivate)
+        assertEquals(Flags.PRIVATE.toByte(), PacketCodec.aad(private)[1])
     }
 
     @Test

@@ -11,7 +11,13 @@ object Flags {
     /** The sender is currently encoding at the reduced bitrate. */
     const val LOW_BITRATE = 0x04
 
-    internal const val KNOWN = CONTROL or KEY_PHASE or LOW_BITRATE
+    /**
+     * Voice for one rider only. The group-key layer is still there, so every rider can verify and
+     * relay it; inside it is a second layer only the addressed rider can open.
+     */
+    const val PRIVATE = 0x08
+
+    internal const val KNOWN = CONTROL or KEY_PHASE or LOW_BITRATE or PRIVATE
 }
 
 /**
@@ -30,6 +36,7 @@ data class PacketHeader(
 ) {
     val isControl: Boolean get() = flags and Flags.CONTROL != 0
     val keyPhase: Int get() = if (flags and Flags.KEY_PHASE != 0) 1 else 0
+    val isPrivate: Boolean get() = flags and Flags.PRIVATE != 0
 }
 
 /** A parsed packet; [body] is the sealed payload including the 16-byte GCM tag. */
@@ -37,7 +44,8 @@ class Packet(val header: PacketHeader, val body: ByteArray)
 
 /** Encodes and parses the on-air packet format. */
 object PacketCodec {
-    const val VERSION = 1
+    /** 2: tagged heartbeat extensions, relaying of unknown control types, private voice. */
+    const val VERSION = 2
     const val HEADER_SIZE = 7
     const val TAG_SIZE = 16
     const val MAX_HOPS = 4
@@ -66,6 +74,17 @@ object PacketCodec {
         val header = PacketHeader(version, flags, u16(bytes, 2), u16(bytes, 4), hops)
         return Packet(header, bytes.copyOfRange(HEADER_SIZE, bytes.size))
     }
+
+    /**
+     * The version byte of something shaped like a Hopline packet from another version, or null.
+     * Unauthenticated: used only to tell the rider that phones need updating.
+     */
+    fun foreignVersion(bytes: ByteArray): Int? {
+        if (bytes.size < HEADER_SIZE + TAG_SIZE || bytes.size > MAX_PACKET_SIZE) return null
+        return u8(bytes, 0).takeIf { it != VERSION && it in 1..MAX_KNOWN_VERSION }
+    }
+
+    private const val MAX_KNOWN_VERSION = 15
 
     /** Authenticated header bytes: everything except the mutable hop count. */
     fun aad(header: PacketHeader): ByteArray {

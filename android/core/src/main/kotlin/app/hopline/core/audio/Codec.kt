@@ -1,10 +1,15 @@
 package app.hopline.core.audio
 
-/** PCM format shared by capture, codec and playout: 16 kHz mono 16-bit, 20 ms frames. */
+/**
+ * PCM formats, all mono 16-bit in 20 ms frames. Capture and encoding run at 16 kHz; decoders output
+ * 48 kHz, the usual native speaker rate, so playback can take Android's low-latency path.
+ */
 object AudioFormat {
     const val SAMPLE_RATE = 16_000
     const val FRAME_MS = 20
     const val FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS / 1000
+    const val PLAYBACK_RATE = 48_000
+    const val PLAYBACK_FRAME_SAMPLES = PLAYBACK_RATE * FRAME_MS / 1000
     const val HIGH_BITRATE = 16_000
     const val LOW_BITRATE = 8_000
 }
@@ -19,7 +24,7 @@ interface VoiceEncoder : AutoCloseable {
     fun setExpectedLossPct(percent: Int)
 }
 
-/** Decodes one sender's stream; keeps state between frames for concealment. */
+/** Decodes one sender's stream to [AudioFormat.PLAYBACK_RATE] frames; keeps state for concealment. */
 interface VoiceDecoder : AutoCloseable {
     fun decode(packet: ByteArray): ShortArray
 

@@ -8,6 +8,10 @@
 #define SAMPLE_RATE 16000
 #define CHANNELS 1
 #define FRAME_SAMPLES 320
+// Decoding straight to 48 kHz, the usual native output rate, lets Android use its low-latency
+// output path; Opus decodes a 16 kHz stream at any of its supported rates.
+#define PLAYBACK_RATE 48000
+#define PLAYBACK_FRAME_SAMPLES 960
 #define MAX_PACKET_BYTES 400
 
 static OpusEncoder *as_encoder(jlong handle) { return (OpusEncoder *) (intptr_t) handle; }
@@ -70,7 +74,7 @@ Java_app_hopline_audio_OpusNative_decoderCreate(JNIEnv *env, jobject self) {
     (void) env;
     (void) self;
     int err = OPUS_OK;
-    OpusDecoder *dec = opus_decoder_create(SAMPLE_RATE, CHANNELS, &err);
+    OpusDecoder *dec = opus_decoder_create(PLAYBACK_RATE, CHANNELS, &err);
     if (err != OPUS_OK || dec == NULL) return 0;
     return (jlong) (intptr_t) dec;
 }
@@ -81,7 +85,7 @@ JNIEXPORT jint JNICALL
 Java_app_hopline_audio_OpusNative_decode(JNIEnv *env, jobject self, jlong handle, jbyteArray packet,
                                          jboolean fec, jshortArray out) {
     (void) self;
-    opus_int16 samples[FRAME_SAMPLES];
+    opus_int16 samples[PLAYBACK_FRAME_SAMPLES];
     unsigned char data[MAX_PACKET_BYTES];
     const unsigned char *input = NULL;
     opus_int32 length = 0;
@@ -91,8 +95,8 @@ Java_app_hopline_audio_OpusNative_decode(JNIEnv *env, jobject self, jlong handle
         (*env)->GetByteArrayRegion(env, packet, 0, length, (jbyte *) data);
         input = data;
     }
-    if ((*env)->GetArrayLength(env, out) < FRAME_SAMPLES) return OPUS_BAD_ARG;
-    int n = opus_decode(as_decoder(handle), input, length, samples, FRAME_SAMPLES, fec ? 1 : 0);
+    if ((*env)->GetArrayLength(env, out) < PLAYBACK_FRAME_SAMPLES) return OPUS_BAD_ARG;
+    int n = opus_decode(as_decoder(handle), input, length, samples, PLAYBACK_FRAME_SAMPLES, fec ? 1 : 0);
     if (n > 0) (*env)->SetShortArrayRegion(env, out, 0, n, samples);
     return n;
 }

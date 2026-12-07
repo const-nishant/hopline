@@ -83,6 +83,11 @@ void main() {
     expect(find.textContaining('automatic date and time'), findsOneWidget);
   });
 
+  testWidgets('a rider on another version is told to update', (tester) async {
+    await _pump(tester, const RideStatus(running: true, foreignVersion: 1));
+    expect(find.textContaining('different version of Hopline'), findsOneWidget);
+  });
+
   testWidgets('an empty group explains what to do', (tester) async {
     await _pump(tester, const RideStatus(running: true));
     expect(find.textContaining('No other riders yet'), findsOneWidget);

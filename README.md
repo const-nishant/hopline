@@ -64,6 +64,9 @@ JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:test   # packet codec, cr
 ./gradlew :app:connectedDebugAndroidTest              # Opus round trip on a connected phone
 ```
 
+Debug builds install as `app.hopline.debug`, beside the release app, so device tests never
+replace a rider's signed copy. MIUI asks to confirm each USB install on the phone.
+
 If the system `java` is newer than 21, point `JAVA_HOME` at a JDK 21 for direct Gradle runs, as above.
 
 The `:core` module is plain Kotlin with no Android dependencies. Its mesh tests run on `SimNetwork`:
@@ -95,7 +98,7 @@ android/app/src/main/
 | Nearby devices (`BLUETOOTH_SCAN/ADVERTISE/CONNECT`) | 12+ (API 31+) | find and connect to other riders' phones |
 | Nearby Wi-Fi devices (`NEARBY_WIFI_DEVICES`) | 13+ (API 33+) | Wi-Fi links between phones |
 | Notifications (`POST_NOTIFICATIONS`) | 13+ (API 33+), optional | the ride notification with Mute and Leave buttons |
-| Install-time: foreground service (microphone, connected device), wake lock, modify audio settings, Bluetooth/Wi-Fi state, change network state | — | keep the ride running with the screen off and route audio to a headset |
+| Install-time: foreground service (microphone, connected device), wake lock, modify audio settings, Bluetooth/Wi-Fi state | — | keep the ride running with the screen off and route audio to a headset |
 
 The app asks for these when you start or join a ride. If one is refused permanently, the error
 offers a button to open the app's settings.
@@ -124,10 +127,12 @@ adb pull /sdcard/Android/data/app.hopline/files/logs/ ./hopline-logs
   output buffer, hop count of the current talker, neighbour round-trip time, and
   `estimated_mouth_to_ear_ms`. The estimate adds the measured local stages to half the round-trip
   per hop; it does not include the far phone's capture path or the Bluetooth headset's own delay.
-  The last columns count received frames: `rx_played`, `rx_concealed` (filled in by Opus because
-  they were missing or delayed), `rx_late` (arrived after their turn and dropped), `rx_skipped`
-  (dropped to cut a long backlog) and `jitter_target_ms_max` (how deep the adaptive buffer got).
-  Concealed + late + skipped against played is the audible loss.
+  The last columns count received frames: `rx_played`; `rx_stalled` (filled in by Opus while the
+  buffer waited for delayed audio, so the link is bursty); `rx_lost` (never arrived, rebuilt from
+  the next frame's error-correction data or concealed, so the link drops packets); `rx_late`
+  (arrived after their turn and dropped); `rx_skipped` (dropped to cut a long backlog); and
+  `jitter_target_ms_max` (how deep the adaptive buffer got). Everything except played is
+  audible loss.
 - `battery-<time>.csv`, every minute: battery level and charge counter. The last row has
   `drain_pct_per_hour` for the whole ride.
 

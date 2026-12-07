@@ -26,6 +26,9 @@ sealed interface ControlMessage {
 
     /** Reply to [Ping], echoing its token. */
     data class Pong(val token: Int) : ControlMessage
+
+    /** A type added by a newer version: relayed for other riders, otherwise ignored. */
+    data class Unsupported(val type: Int) : ControlMessage
 }
 
 /**
@@ -34,16 +37,25 @@ sealed interface ControlMessage {
  */
 data class ControlEnvelope(val bootId: Long, val counter: Long, val sentAtMs: Long, val message: ControlMessage)
 
-/** Binary encoding of [ControlEnvelope]. */
+/**
+ * Binary encoding of [ControlEnvelope].
+ *
+ * Forward compatible within protocol version 2: a heartbeat ends with tagged extensions
+ * (tag u8, length u8, value) that older phones skip, and unknown message types decode as
+ * [ControlMessage.Unsupported] so they are still relayed.
+ */
 object ControlCodec {
     const val MAX_NAME_BYTES = 32
     const val MAX_REPORTS = 16
+
+    /** Largest plaintext that still fits a [app.hopline.core.packet.PacketCodec.MAX_PACKET_SIZE] packet. */
+    const val MAX_PLAIN_SIZE = 960
     private const val TYPE_HEARTBEAT = 1
     private const val TYPE_PING = 2
     private const val TYPE_PONG = 3
 
     fun encode(envelope: ControlEnvelope): ByteArray {
-        val buf = ByteBuffer.allocate(512)
+        val buf = ByteBuffer.allocate(MAX_PLAIN_SIZE)
         buf.put(typeOf(envelope.message).toByte())
         buf.putLong(envelope.bootId)
         buf.putInt(envelope.counter.toInt())
@@ -52,6 +64,7 @@ object ControlCodec {
             is ControlMessage.Heartbeat -> putHeartbeat(buf, m)
             is ControlMessage.Ping -> buf.putInt(m.token)
             is ControlMessage.Pong -> buf.putInt(m.token)
+            is ControlMessage.Unsupported -> error("cannot encode unsupported type ${m.type}")
         }
         return buf.array().copyOf(buf.position())
     }
@@ -68,7 +81,7 @@ object ControlCodec {
                 TYPE_HEARTBEAT -> getHeartbeat(buf)
                 TYPE_PING -> ControlMessage.Ping(buf.getInt())
                 TYPE_PONG -> ControlMessage.Pong(buf.getInt())
-                else -> null
+                else -> ControlMessage.Unsupported(type and 0xFF)
             }
             message?.let { ControlEnvelope(bootId, counter, sentAtMs, it) }
         } catch (_: BufferUnderflowException) {
@@ -79,6 +92,7 @@ object ControlCodec {
         is ControlMessage.Heartbeat -> TYPE_HEARTBEAT
         is ControlMessage.Ping -> TYPE_PING
         is ControlMessage.Pong -> TYPE_PONG
+        is ControlMessage.Unsupported -> m.type
     }
 
     private fun putHeartbeat(buf: ByteBuffer, m: ControlMessage.Heartbeat) {
@@ -109,7 +123,19 @@ object ControlCodec {
         val reports = List(count) {
             LossReport(buf.getShort().toInt() and 0xFFFF, buf.get().toInt() and 0xFF)
         }
+        if (!skipExtensions(buf)) return null
         return ControlMessage.Heartbeat(epochs, name, battery, reports)
+    }
+
+    /** Steps over tagged extensions this version does not know; false if one is truncated. */
+    private fun skipExtensions(buf: ByteBuffer): Boolean {
+        while (buf.remaining() >= 2) {
+            buf.get()
+            val length = buf.get().toInt() and 0xFF
+            if (length > buf.remaining()) return false
+            buf.position(buf.position() + length)
+        }
+        return !buf.hasRemaining()
     }
 
     /** UTF-8 encodes [s], cutting at a character boundary so the result fits in [max] bytes. */

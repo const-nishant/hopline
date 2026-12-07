@@ -107,7 +107,7 @@ class JitterBufferTest {
         assertEquals((0..19).toList(), played(tokens))
         assertTrue("S" in tokens)
         assertTrue("L" !in tokens)
-        assertEquals(JitterStats(played = 20, concealed = tokens.count { it == "S" }), jb.drainStats())
+        assertEquals(JitterStats(played = 20, stalled = tokens.count { it == "S" }), jb.drainStats())
     }
 
     @Test

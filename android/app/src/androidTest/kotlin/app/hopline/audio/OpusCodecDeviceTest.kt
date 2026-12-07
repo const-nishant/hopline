@@ -47,9 +47,9 @@ class OpusCodecDeviceTest {
             codecs.decoder().use { dec ->
                 val packets = List(20) { enc.encode(tone(it)) }
                 packets.take(10).forEach { dec.decode(it) }
-                assertTrue(dec.decodeFec(packets[11]).size == AudioFormat.FRAME_SAMPLES)
-                assertTrue(dec.conceal().size == AudioFormat.FRAME_SAMPLES)
-                assertTrue(dec.decode(byteArrayOf(1, 2, 3)).size == AudioFormat.FRAME_SAMPLES)
+                assertTrue(dec.decodeFec(packets[11]).size == AudioFormat.PLAYBACK_FRAME_SAMPLES)
+                assertTrue(dec.conceal().size == AudioFormat.PLAYBACK_FRAME_SAMPLES)
+                assertTrue(dec.decode(byteArrayOf(1, 2, 3)).size == AudioFormat.PLAYBACK_FRAME_SAMPLES)
             }
         }
     }

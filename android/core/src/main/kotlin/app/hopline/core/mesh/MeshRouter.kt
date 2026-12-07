@@ -41,6 +41,9 @@ interface MeshListener {
 
     /** A control message was dropped because its sender's clock is [skewMs] away from ours. */
     fun onClockSkew(sender: Int, skewMs: Long)
+
+    /** A neighbour sent a packet in protocol [version], which this phone cannot read. */
+    fun onVersionMismatch(version: Int)
 }
 
 /** Counters for diagnostics; only touched on the router's thread. */
@@ -59,6 +62,9 @@ class RouterStats {
  * Dedup entries are only created for authenticated packets. A duplicate that arrives with a larger
  * hop budget than the copy already forwarded is re-forwarded but not played again, so a slow long
  * path cannot cut the reach of a faster short one.
+ *
+ * Private voice and control messages of types added by newer versions are verified and relayed
+ * like any other, but not delivered here.
  *
  * Control messages more than [MAX_CLOCK_SKEW_MS] away from this phone's wall clock are rejected,
  * so traffic recorded on an earlier ride with the same group key cannot be replayed later.
@@ -131,7 +137,10 @@ class MeshRouter(
     override fun onReceive(from: PeerId, bytes: ByteArray) {
         val packet = PacketCodec.decode(bytes)
         when {
-            packet == null -> stats.rejected++
+            packet == null -> {
+                stats.rejected++
+                PacketCodec.foreignVersion(bytes)?.let(listener::onVersionMismatch)
+            }
             packet.header.isControl -> receiveControl(from, packet)
             else -> receiveVoice(from, packet)
         }
@@ -160,6 +169,10 @@ class MeshRouter(
             return
         }
         voiceSeen.record(key, h.hops)
+        if (h.isPrivate) {
+            relay(from, packet)
+            return
+        }
         stats.delivered++
         val epoch = checkNotNull(epochBook.epoch(h.sender, h.keyPhase))
         val lowBitrate = h.flags and Flags.LOW_BITRATE != 0
@@ -199,10 +212,12 @@ class MeshRouter(
             return
         }
         controlSeen.record(key, h.hops)
-        stats.delivered++
         val message = envelope.message
-        if (message is ControlMessage.Heartbeat) applyEpochs(h.sender, message.epochs)
-        listener.onControl(h.sender, distanceOf(h.hops), from, message)
+        if (message !is ControlMessage.Unsupported) {
+            stats.delivered++
+            if (message is ControlMessage.Heartbeat) applyEpochs(h.sender, message.epochs)
+            listener.onControl(h.sender, distanceOf(h.hops), from, message)
+        }
         relay(from, packet)
     }
 

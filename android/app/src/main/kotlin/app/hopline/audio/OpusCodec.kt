@@ -28,7 +28,7 @@ internal object OpusNative {
     external fun decoderDestroy(handle: Long)
 }
 
-/** Opus 16 kHz mono VoIP codec with in-band FEC. */
+/** Opus mono VoIP codec with in-band FEC: encodes 16 kHz, decodes to 48 kHz for playback. */
 class OpusCodecFactory : CodecFactory {
     override fun encoder(): VoiceEncoder = OpusVoiceEncoder()
 
@@ -83,7 +83,7 @@ private class OpusVoiceDecoder : VoiceDecoder {
 
     /** Corrupt input decodes as concealment rather than crashing the playout thread. */
     private fun run(packet: ByteArray?, fec: Boolean): ShortArray {
-        val out = ShortArray(AudioFormat.FRAME_SAMPLES)
+        val out = ShortArray(AudioFormat.PLAYBACK_FRAME_SAMPLES)
         val n = OpusNative.decode(handle, packet, fec, out)
         if (n < 0 && packet != null) OpusNative.decode(handle, null, false, out)
         return out

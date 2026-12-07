@@ -20,12 +20,17 @@ sealed interface Pull {
 /** Frame counts since the last [JitterBuffer.drainStats]. */
 data class JitterStats(
     val played: Int = 0,
-    val concealed: Int = 0,
+    /** Concealed because the buffer ran dry while frames were delayed. */
+    val stalled: Int = 0,
+    /** Concealed (or rebuilt from FEC) because the frame never arrived but later ones did. */
+    val lost: Int = 0,
+    /** Arrived after their turn and dropped. */
     val late: Int = 0,
+    /** Dropped to cut a backlog that grew past twice the target depth. */
     val skipped: Int = 0,
 ) {
     operator fun plus(o: JitterStats) =
-        JitterStats(played + o.played, concealed + o.concealed, late + o.late, skipped + o.skipped)
+        JitterStats(played + o.played, stalled + o.stalled, lost + o.lost, late + o.late, skipped + o.skipped)
 }
 
 /**
@@ -91,7 +96,7 @@ class JitterBuffer(
             playing = false
             return Pull.Idle
         }
-        stats = stats.copy(concealed = stats.concealed + 1)
+        stats = stats.copy(stalled = stats.stalled + 1)
         return Pull.Stall
     }
 
@@ -108,7 +113,7 @@ class JitterBuffer(
     private fun skipLost(): Pull {
         lastPlayed = nextSeq++
         misses = 0
-        stats = stats.copy(concealed = stats.concealed + 1)
+        stats = stats.copy(lost = stats.lost + 1)
         return Pull.Lost(frames[nextSeq])
     }
 

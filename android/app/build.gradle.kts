@@ -50,6 +50,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Installs beside the release-signed app, so device tests never replace a rider's copy.
+            applicationIdSuffix = ".debug"
+        }
         release {
             // Without key.properties (a fresh clone), fall back to the debug key so
             // `flutter build apk` still produces an installable APK.

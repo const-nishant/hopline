@@ -19,6 +19,9 @@
 - **Bluetooth headsets use SCO/LE audio voice profiles** (8–16 kHz). Some helmet units run their
   own intercom and may refuse the phone's call audio while it is active.
 - **Voice activation is unreliable in wind.** Push-to-talk is the safer default on the road.
+- **Playback runs at 48 kHz, capture at 16 kHz.** Decoding straight to the speaker's native rate
+  lets Android use its low-latency output path (confirmed on the Redmi Note 7S). The voice itself
+  is still 16 kHz wideband, so it does not sound any brighter.
 - **Mouth-to-ear latency in the logs is an estimate**: local stages measured, radio delay taken as
   half the round trip per hop. It omits the speaker's capture path and headset delay.
 
@@ -40,6 +43,11 @@
   the new local-network permission to be checked against Nearby's Wi-Fi paths.
 - **Release signing key is a single file.** Losing the keystore or its password means riders must
   uninstall and reinstall to get updates. Keep an offline backup.
+
+- **Every phone in a group must run the same protocol.** 0.2.0 changed the packet format, so it
+  cannot talk to 0.1.x. The ride screen shows a warning when it hears a phone on another version.
+  From 0.2.0 on, new message types and heartbeat fields are skipped by older phones instead of
+  breaking them, but a change to the packet header itself will again need every phone updated.
 
 ## Security
 - **The QR code is the key.** Anyone who sees or photographs it can listen and talk for as long

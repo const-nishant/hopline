@@ -48,7 +48,7 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
             dir.mkdirs()
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(startMs))
             latency = File(dir, "latency-$stamp.csv").bufferedWriter().also {
-                it.write("time,tx_frames,capture_to_send_ms_avg,capture_to_send_ms_max,jitter_ms_avg,output_ms,talker_hops,neighbour_rtt_ms_avg,estimated_mouth_to_ear_ms,rx_played,rx_concealed,rx_late,rx_skipped,jitter_target_ms_max\n")
+                it.write("time,tx_frames,capture_to_send_ms_avg,capture_to_send_ms_max,jitter_ms_avg,output_ms,talker_hops,neighbour_rtt_ms_avg,estimated_mouth_to_ear_ms,rx_played,rx_stalled,rx_lost,rx_late,rx_skipped,jitter_target_ms_max\n")
             }
             batteryLog = File(dir, "battery-$stamp.csv").bufferedWriter().also {
                 it.write("time,level_pct,charge_uah,elapsed_min,drain_pct_per_hour\n")
@@ -102,7 +102,7 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
         } else {
             Double.NaN
         }
-        write(latency, listOf(time(), txFrames, fmt(txAvg), fmt(txNanosMax / 1e6), fmt(jitterMs), outputMs, talkerHopsMax, fmt(rtt), fmt(estimate), rx.played, rx.concealed, rx.late, rx.skipped, targetFramesMax * AudioFormat.FRAME_MS))
+        write(latency, listOf(time(), txFrames, fmt(txAvg), fmt(txNanosMax / 1e6), fmt(jitterMs), outputMs, talkerHopsMax, fmt(rtt), fmt(estimate), rx.played, rx.stalled, rx.lost, rx.late, rx.skipped, targetFramesMax * AudioFormat.FRAME_MS))
         rx = JitterStats()
         targetFramesMax = 0
         txFrames = 0
