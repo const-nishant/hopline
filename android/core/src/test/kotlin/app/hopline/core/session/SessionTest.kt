@@ -162,6 +162,35 @@ class SessionSimTest {
     }
 
     @Test
+    fun `after one talkspurt the buffer has adapted to 120 ms of jitter and drops almost nothing`() {
+        val riders = listOf(rider("a", 1), rider("b", 2))
+        net.connect("a", "b", LinkProfile(delayMs = 30, jitterMs = 120))
+        riders.forEach { it.session.start() }
+        runPeriodic(riders, untilMs = 20_000)
+        net.advanceBy(3_000)
+
+        fun spurt(frames: Int): List<Int> {
+            talk(riders[0], fromMs = 0, frames = frames)
+            val played = mutableListOf<Int>()
+            repeat(frames + 50) {
+                net.advanceBy(20)
+                riders[1].session.playout.tick()?.let { pcm -> pcm[0].toInt().takeIf { it > 0 }?.let(played::add) }
+            }
+            return played
+        }
+
+        val first = spurt(150)
+        val learning = riders[1].session.playout.drainStats()
+        val second = spurt(150)
+        val adapted = riders[1].session.playout.drainStats()
+
+        assertEquals(first.sorted(), first, "played in order")
+        assertTrue(first.size >= 135, "first talkspurt played ${first.size} of 150; $learning")
+        assertTrue(second.size >= 148, "adapted talkspurt played ${second.size} of 150; $adapted")
+        assertEquals(0, learning.skipped + adapted.skipped)
+    }
+
+    @Test
     fun `a rider out of range raises a lost alert, then a returned alert`() {
         val riders = listOf(rider("a", 1), rider("b", 2))
         net.connect("a", "b")

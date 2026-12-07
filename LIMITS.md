@@ -5,9 +5,11 @@
   Wi-Fi. Bluetooth Classic range on a moving bike is often 10–30 m. Plan on riders staying close,
   with relays filling the gaps.
 - **About 3–4 links per phone.** Hopline caps direct links at 4. Larger groups depend on relaying.
-- **Latency grows with hops.** Each hop adds radio delay (roughly 30–100 ms on Bluetooth, not yet
-  measured on devices) plus the 60–100 ms jitter buffer at the listener. Four hops can exceed
-  300 ms. Use the clap test in the README to measure it.
+- **Latency grows with hops.** Each hop adds radio delay: the first two-phone test over Bluetooth
+  measured 115–190 ms round trips, so roughly 60–100 ms one way. The listener's jitter buffer
+  adds 60 ms on a steady link and adapts up to 200 ms on a bursty one (the spec asked for
+  60–100 ms; Bluetooth hiccups needed more to stop gaps). Four hops can exceed 500 ms. Use the
+  clap test in the README to measure it.
 - **Hop limit 4.** A rider more than 4 relays away from a speaker does not hear them.
 - **At most 3 talkers are mixed** at once; a fourth waits until one stops.
 - **No RSSI.** Nearby does not expose signal strength, so the signal bars show how many recent

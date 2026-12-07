@@ -154,9 +154,15 @@ class AudioEngine(
         return true
     }
 
+    /**
+     * Writes one mixed frame per tick. Blocking writes pace the loop, so audio waits behind whatever
+     * the track holds: only [INITIAL_OUTPUT_FRAMES] of its buffer is used at first, growing by a
+     * frame each time the track underruns.
+     */
     private fun playoutLoop(track: AudioTrack) {
-        outputBufferMs = track.bufferSizeInFrames * 1000 / AudioFormat.SAMPLE_RATE
-        val silence = ShortArray(track.bufferSizeInFrames)
+        setOutputFrames(track, INITIAL_OUTPUT_FRAMES * AudioFormat.FRAME_SAMPLES)
+        val silence = ShortArray(AudioFormat.FRAME_SAMPLES)
+        var underruns = track.underrunCount
         var playing = false
         var silentTicks = 0
         try {
@@ -171,9 +177,10 @@ class AudioEngine(
                             playing = true
                         }
                         track.write(pcm, 0, pcm.size)
+                        underruns = growOnUnderrun(track, underruns)
                     }
                     playing && ++silentTicks < PAUSE_AFTER_SILENT_TICKS ->
-                        track.write(silence, 0, AudioFormat.FRAME_SAMPLES)
+                        track.write(silence, 0, silence.size)
                     else -> {
                         if (playing) {
                             track.pause()
@@ -195,11 +202,24 @@ class AudioEngine(
         forEach { it.enabled = true }
     }
 
+    private fun growOnUnderrun(track: AudioTrack, seen: Int): Int {
+        val now = track.underrunCount
+        if (now > seen) setOutputFrames(track, track.bufferSizeInFrames + AudioFormat.FRAME_SAMPLES)
+        return now
+    }
+
+    /** Uses [frames] of the track's buffer (clamped by the platform to its capacity). */
+    private fun setOutputFrames(track: AudioTrack, frames: Int) {
+        val actual = track.setBufferSizeInFrames(frames)
+        if (actual > 0) outputBufferMs = actual * 1000 / AudioFormat.SAMPLE_RATE
+    }
+
     private companion object {
         const val TAG = "HoplineAudio"
         const val FRAME_BYTES = AudioFormat.FRAME_SAMPLES * 2
         const val FRAME_NANOS = AudioFormat.FRAME_MS * 1_000_000L
         const val PAUSE_AFTER_SILENT_TICKS = 50
+        const val INITIAL_OUTPUT_FRAMES = 2
         const val NORMAL_LINK_PCT = 10
         const val LOSSY_LINK_PCT = 25
         const val THREAD_JOIN_MS = 500L

@@ -64,72 +64,100 @@ class VoiceGateTest {
 }
 
 class JitterBufferTest {
-    private fun JitterBuffer.playedValue(): Int? = (pull() as? Pull.Play)?.packet?.let(FakeCodec::valueOf)
+    /**
+     * Runs [jb] on a simulated link: at tick t the frames in [arrivals][t] arrive, then one frame
+     * is played. Returns one token per tick: P<seq> played, L lost, S stall, - idle.
+     */
+    private fun run(jb: JitterBuffer, arrivals: List<List<Int>>): List<String> = arrivals.map { batch ->
+        batch.forEach { jb.push(it, packetOf(it)) }
+        when (val pull = jb.pull()) {
+            is Pull.Play -> "P${FakeCodec.valueOf(pull.packet)}"
+            is Pull.Lost -> "L"
+            Pull.Stall -> "S"
+            Pull.Idle -> "-"
+        }
+    }
+
+    private fun steady(seqs: IntRange) = seqs.map { listOf(it) }
+
+    private fun played(tokens: List<String>) = tokens.filter { it.startsWith("P") }.map { it.drop(1).toInt() }
 
     @Test
-    fun `waits for the target depth, then plays in order`() {
+    fun `a steady link plays in order after 60 ms and keeps the minimum depth`() {
         val jb = JitterBuffer()
-        jb.push(10, packetOf(10))
-        jb.push(11, packetOf(11))
-        assertIs<Pull.Idle>(jb.pull())
-        jb.push(12, packetOf(12))
-        assertEquals(listOf(10, 11, 12), List(3) { jb.playedValue() })
+        val tokens = run(jb, steady(0..9))
+        assertEquals(listOf("-", "-", "P0", "P1", "P2"), tokens.take(5))
+        assertEquals(3, jb.targetFrames)
     }
 
     @Test
     fun `reorders frames that arrive out of order`() {
         val jb = JitterBuffer()
-        listOf(3, 1, 2).forEach { jb.push(it, packetOf(it)) }
-        assertEquals(listOf(1, 2, 3), List(3) { jb.playedValue() })
+        val tokens = run(jb, listOf(listOf(1), listOf(0), listOf(2), listOf(3), listOf(4), emptyList(), emptyList()))
+        assertEquals(listOf(0, 1, 2, 3, 4), played(tokens))
     }
 
     @Test
-    fun `a short burst plays after waiting the target time`() {
+    fun `a radio stall is waited out and the delayed frames are still played`() {
         val jb = JitterBuffer()
-        jb.push(0, packetOf(0))
-        assertIs<Pull.Idle>(jb.pull())
-        assertIs<Pull.Idle>(jb.pull())
-        assertEquals(0, jb.playedValue())
+        val arrivals = steady(0..5) + List(4) { emptyList<Int>() } + listOf((6..10).toList()) +
+            steady(11..19) + List(12) { emptyList<Int>() }
+        val tokens = run(jb, arrivals)
+
+        assertEquals((0..19).toList(), played(tokens))
+        assertTrue("S" in tokens)
+        assertTrue("L" !in tokens)
+        assertEquals(JitterStats(played = 20, concealed = tokens.count { it == "S" }), jb.drainStats())
     }
 
     @Test
-    fun `a gap is reported lost with the next packet for FEC`() {
+    fun `the depth grows after a burst and relaxes over later talkspurts`() {
         val jb = JitterBuffer()
-        listOf(0, 2, 3).forEach { jb.push(it, packetOf(it)) }
-        assertEquals(0, jb.playedValue())
-        val lost = assertIs<Pull.Lost>(jb.pull())
-        assertEquals(2, lost.next?.let(FakeCodec::valueOf))
-        assertEquals(2, jb.playedValue())
+        run(jb, steady(0..3) + List(3) { emptyList<Int>() } + listOf((4..8).toList()) + List(20) { emptyList<Int>() })
+        val grown = jb.targetFrames
+        assertTrue(grown > 3, "target was $grown")
+
+        run(jb, List(100) { emptyList<Int>() } + steady(100..110) + List(20) { emptyList<Int>() })
+        assertEquals(grown - 1, jb.targetFrames)
     }
 
     @Test
-    fun `late frames are dropped instead of queued`() {
+    fun `a missing frame is reported lost with the next packet for FEC`() {
         val jb = JitterBuffer()
-        listOf(0, 1, 2).forEach { jb.push(it, packetOf(it)) }
-        repeat(3) { jb.pull() }
+        val arrivals = listOf(listOf(0), listOf(1), listOf(2), emptyList(), listOf(4), listOf(5), listOf(6))
+        var lost: Pull.Lost? = null
+        arrivals.forEach { batch ->
+            batch.forEach { jb.push(it, packetOf(it)) }
+            (jb.pull() as? Pull.Lost)?.let { lost = it }
+        }
+        assertEquals(4, lost?.next?.let(FakeCodec::valueOf))
+    }
+
+    @Test
+    fun `frames older than what has played are dropped and counted late`() {
+        val jb = JitterBuffer()
+        run(jb, steady(0..5))
         assertFalse(jb.push(1, packetOf(1)))
-        assertFalse(jb.push(2, packetOf(2)))
+        assertEquals(1, jb.drainStats().late)
     }
 
     @Test
-    fun `a backlog beyond 100 ms is skipped back to the target depth`() {
+    fun `a talkspurt ends once the buffer has been empty longer than the target`() {
         val jb = JitterBuffer()
-        listOf(0, 1, 2).forEach { jb.push(it, packetOf(it)) }
-        assertEquals(0, jb.playedValue())
-        (3..9).forEach { jb.push(it, packetOf(it)) }
-        assertEquals(listOf(7, 8, 9), List(3) { jb.playedValue() })
+        val tokens = run(jb, steady(0..4) + List(8) { emptyList<Int>() })
+        assertEquals(listOf("P4", "S", "S", "S", "S", "-"), tokens.subList(6, 12))
+        assertEquals(listOf("-", "-", "P40"), run(jb, steady(40..42)))
     }
 
     @Test
-    fun `talkspurt ends after three empty ticks and the next one restarts cleanly`() {
+    fun `a backlog beyond twice the largest depth is skipped`() {
         val jb = JitterBuffer()
-        listOf(0, 1, 2).forEach { jb.push(it, packetOf(it)) }
-        repeat(3) { jb.pull() }
-        assertIs<Pull.Lost>(jb.pull())
-        assertIs<Pull.Lost>(jb.pull())
-        assertIs<Pull.Idle>(jb.pull())
-        listOf(40, 41, 42).forEach { jb.push(it, packetOf(it)) }
-        assertEquals(40, jb.playedValue())
+        run(jb, steady(0..2) + List(10) { emptyList<Int>() })
+        jb.drainStats()
+        val tokens = run(jb, listOf((3..27).toList()) + List(20) { emptyList<Int>() })
+        // The depth grows with the burst to its 10-frame cap; past 20 buffered frames the oldest go.
+        assertEquals((14..27).toList(), played(tokens))
+        assertEquals(11, jb.drainStats().skipped)
     }
 }
 
@@ -170,7 +198,11 @@ class PlayoutTest {
     @Test
     fun `lost frames are recovered with FEC`() {
         val p = Playout(FakeCodec())
-        listOf(0, 2, 3).forEach { p.push(1, 1, it, packetOf(5)) }
+        listOf(0, 2).forEach {
+            p.push(1, 1, it, packetOf(5))
+            assertNull(p.tick())
+        }
+        p.push(1, 1, 3, packetOf(5))
         assertEquals(5, p.tick()?.get(0)?.toInt())
         assertEquals(FakeCodec.FEC_MARK, p.tick()?.get(0)?.toInt())
     }

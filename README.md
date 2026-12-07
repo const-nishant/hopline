@@ -124,6 +124,10 @@ adb pull /sdcard/Android/data/app.hopline/files/logs/ ./hopline-logs
   output buffer, hop count of the current talker, neighbour round-trip time, and
   `estimated_mouth_to_ear_ms`. The estimate adds the measured local stages to half the round-trip
   per hop; it does not include the far phone's capture path or the Bluetooth headset's own delay.
+  The last columns count received frames: `rx_played`, `rx_concealed` (filled in by Opus because
+  they were missing or delayed), `rx_late` (arrived after their turn and dropped), `rx_skipped`
+  (dropped to cut a long backlog) and `jitter_target_ms_max` (how deep the adaptive buffer got).
+  Concealed + late + skipped against played is the audible loss.
 - `battery-<time>.csv`, every minute: battery level and charge counter. The last row has
   `drain_pct_per_hour` for the whole ride.
 

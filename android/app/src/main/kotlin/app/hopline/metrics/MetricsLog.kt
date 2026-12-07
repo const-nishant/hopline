@@ -3,6 +3,7 @@ package app.hopline.metrics
 import android.os.BatteryManager
 import android.util.Log
 import app.hopline.core.audio.AudioFormat
+import app.hopline.core.audio.JitterStats
 import app.hopline.core.session.SessionSnapshot
 import java.io.File
 import java.io.IOException
@@ -39,13 +40,15 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
     private var talkerHopsMax = 0
     private var rttSum = 0L
     private var rttCount = 0
+    private var rx = JitterStats()
+    private var targetFramesMax = 0
 
     init {
         try {
             dir.mkdirs()
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(startMs))
             latency = File(dir, "latency-$stamp.csv").bufferedWriter().also {
-                it.write("time,tx_frames,capture_to_send_ms_avg,capture_to_send_ms_max,jitter_ms_avg,output_ms,talker_hops,neighbour_rtt_ms_avg,estimated_mouth_to_ear_ms\n")
+                it.write("time,tx_frames,capture_to_send_ms_avg,capture_to_send_ms_max,jitter_ms_avg,output_ms,talker_hops,neighbour_rtt_ms_avg,estimated_mouth_to_ear_ms,rx_played,rx_concealed,rx_late,rx_skipped,jitter_target_ms_max\n")
             }
             batteryLog = File(dir, "battery-$stamp.csv").bufferedWriter().also {
                 it.write("time,level_pct,charge_uah,elapsed_min,drain_pct_per_hour\n")
@@ -63,9 +66,11 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
     }
 
     /** Called once per heartbeat period with the current state. */
-    fun onPeriod(snapshot: SessionSnapshot, jitterFrames: Int, outputBufferMs: Int) {
+    fun onPeriod(snapshot: SessionSnapshot, jitterFrames: Int, outputBufferMs: Int, received: JitterStats, targetFrames: Int) {
         periods++
         outputMs = outputBufferMs
+        rx += received
+        targetFramesMax = maxOf(targetFramesMax, targetFrames)
         val talkers = snapshot.riders.filter { it.talking }
         if (talkers.isNotEmpty()) {
             rxSamples++
@@ -88,7 +93,7 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
     }
 
     private fun writeLatencyRow() {
-        if (txFrames == 0 && rxSamples == 0) return
+        if (txFrames == 0 && rxSamples == 0 && rx.played == 0) return
         val txAvg = if (txFrames > 0) txNanosSum / txFrames / 1e6 else 0.0
         val jitterMs = if (rxSamples > 0) jitterFramesSum * AudioFormat.FRAME_MS.toDouble() / rxSamples else 0.0
         val rtt = if (rttCount > 0) rttSum.toDouble() / rttCount else 0.0
@@ -97,7 +102,9 @@ class MetricsLog(dir: File, private val battery: BatteryManager?, private val no
         } else {
             Double.NaN
         }
-        write(latency, listOf(time(), txFrames, fmt(txAvg), fmt(txNanosMax / 1e6), fmt(jitterMs), outputMs, talkerHopsMax, fmt(rtt), fmt(estimate)))
+        write(latency, listOf(time(), txFrames, fmt(txAvg), fmt(txNanosMax / 1e6), fmt(jitterMs), outputMs, talkerHopsMax, fmt(rtt), fmt(estimate), rx.played, rx.concealed, rx.late, rx.skipped, targetFramesMax * AudioFormat.FRAME_MS))
+        rx = JitterStats()
+        targetFramesMax = 0
         txFrames = 0
         txNanosSum = 0
         txNanosMax = 0

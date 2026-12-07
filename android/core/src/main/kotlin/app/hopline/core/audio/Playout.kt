@@ -55,6 +55,14 @@ class Playout(
         return if (mixed.isEmpty()) null else Mixer.mix(mixed)
     }
 
+    /** Frame counts across all talkers since the previous call; for the latency log. */
+    @Synchronized
+    fun drainStats(): JitterStats = streams.values.fold(JitterStats()) { sum, s -> sum + s.buffer.drainStats() }
+
+    /** Largest adaptive playout depth among the talkers being played, in frames. */
+    @Synchronized
+    fun targetFrames(): Int = talkers.maxOfOrNull { streams[it]?.buffer?.targetFrames ?: 0 } ?: 0
+
     /** Deepest jitter buffer among the talkers being played, in frames; for latency logging. */
     @Synchronized
     fun bufferedFrames(): Int = talkers.maxOfOrNull { streams[it]?.buffer?.depth ?: 0 } ?: 0
@@ -79,6 +87,7 @@ class Playout(
         when (val pull = stream.buffer.pull()) {
             is Pull.Play -> stream.decoder.decode(pull.packet)
             is Pull.Lost -> pull.next?.let(stream.decoder::decodeFec) ?: stream.decoder.conceal()
+            Pull.Stall -> stream.decoder.conceal()
             Pull.Idle -> null
         }
 }

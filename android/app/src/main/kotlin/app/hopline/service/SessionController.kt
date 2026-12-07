@@ -118,7 +118,10 @@ class SessionController(context: Context, private val group: GroupConfig, initia
         override fun run() {
             if (ticks++ % TICKS_PER_PERIOD == 0) {
                 session.periodic()
-                metrics.onPeriod(session.snapshot(), session.playout.bufferedFrames(), audio.outputBufferMs)
+                metrics.onPeriod(
+                    session.snapshot(), session.playout.bufferedFrames(), audio.outputBufferMs,
+                    session.playout.drainStats(), session.playout.targetFrames(),
+                )
             }
             StatusHub.publishStatus(statusMap(session.snapshot()))
             handler.postDelayed(this, STATUS_INTERVAL_MS)
