@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ride_channel">Active ride</string>
+    <string name="ride_notification_title">Riding with %1$s</string>
+    <string name="ride_notification_text">Intercom is on</string>
+    <string name="action_mute">Mute on/off</string>
+    <string name="action_leave">Leave</string>
+</resources>

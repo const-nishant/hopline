@@ -1,0 +1,95 @@
+package app.hopline.bridge
+
+import android.content.Context
+import android.os.Build
+import app.hopline.core.audio.TalkMode
+import app.hopline.nearby.TransportCapabilities
+import app.hopline.service.GroupConfig
+import app.hopline.service.HoplineService
+import app.hopline.service.RidePrefs
+import app.hopline.service.StatusHub
+import io.flutter.plugin.common.BinaryMessenger
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Flutter ↔ native bridge.
+ *
+ * `app.hopline/control` (MethodChannel) carries commands; `app.hopline/status` (EventChannel)
+ * streams [StatusHub] events. Runs on the main thread.
+ */
+class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
+    MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
+
+    private val prefs = RidePrefs(context)
+
+    init {
+        MethodChannel(messenger, CONTROL_CHANNEL).setMethodCallHandler(this)
+        EventChannel(messenger, STATUS_CHANNEL).setStreamHandler(this)
+    }
+
+    override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "capabilities" -> result.success(
+                TransportCapabilities.detect(context).toMap() + ("sdkInt" to Build.VERSION.SDK_INT),
+            )
+            "lastGroup" -> result.success(prefs.lastGroup?.toMap())
+            "talkMode" -> result.success(prefs.talkMode.name)
+            "startRide" -> startRide(call, result)
+            "stopRide" -> {
+                HoplineService.stop(context)
+                result.success(null)
+            }
+            "forgetGroup" -> {
+                prefs.lastGroup = null
+                result.success(null)
+            }
+            "setTalkMode" -> setTalkMode(call, result)
+            "setPushToTalk" -> {
+                HoplineService.controller?.setPushToTalk(call.argument<Boolean>("held") == true)
+                result.success(null)
+            }
+            "setMuted" -> {
+                HoplineService.controller?.setMuted(call.argument<Boolean>("muted") == true)
+                result.success(null)
+            }
+            else -> result.notImplemented()
+        }
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+        StatusHub.attach(events::success)
+    }
+
+    override fun onCancel(arguments: Any?) {
+        StatusHub.detach()
+    }
+
+    private fun startRide(call: MethodCall, result: MethodChannel.Result) {
+        val secret = call.argument<ByteArray>("secret")
+        val groupName = call.argument<String>("groupName").orEmpty()
+        val riderName = call.argument<String>("riderName").orEmpty()
+        val group = try {
+            GroupConfig(secret ?: ByteArray(0), groupName, riderName)
+        } catch (e: IllegalArgumentException) {
+            return result.error("bad_group", e.message, null)
+        }
+        prefs.lastGroup = group
+        HoplineService.start(context, group)
+        result.success(null)
+    }
+
+    private fun setTalkMode(call: MethodCall, result: MethodChannel.Result) {
+        val mode = TalkMode.entries.firstOrNull { it.name == call.argument<String>("mode") }
+            ?: return result.error("bad_mode", "unknown talk mode", null)
+        prefs.talkMode = mode
+        HoplineService.controller?.setMode(mode)
+        result.success(null)
+    }
+
+    private companion object {
+        const val CONTROL_CHANNEL = "app.hopline/control"
+        const val STATUS_CHANNEL = "app.hopline/status"
+    }
+}
