@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/bridge/ride_status.dart';
 import '../../theme/app_theme.dart';
+import 'safety_widgets.dart';
 
 /// Four-bar signal indicator; the bar count is also spoken by screen readers.
 class SignalBars extends StatelessWidget {
@@ -34,9 +35,12 @@ class SignalBars extends StatelessWidget {
 
 /// One rider: name, talking state, hop count, signal and battery; lost riders are marked in red.
 class RiderTile extends StatelessWidget {
-  const RiderTile({required this.rider, super.key});
+  const RiderTile({required this.rider, this.heading, super.key});
 
   final Rider rider;
+
+  /// This rider's heading, to turn the direction arrow; null shows a compass point.
+  final int? heading;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +67,25 @@ class RiderTile extends StatelessWidget {
           color: rider.lost ? AppTheme.alertRed : AppTheme.muted,
         ),
       ),
-      trailing: SignalBars(bars: rider.signal),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (rider case Rider(
+            :final distanceM?,
+            :final bearingDeg?,
+            :final locationAgeS?,
+          )) ...[
+            RiderDirection(
+              distanceM: distanceM,
+              bearingDeg: bearingDeg,
+              heading: heading,
+              ageS: locationAgeS,
+            ),
+            const SizedBox(width: 16),
+          ],
+          SignalBars(bars: rider.signal),
+        ],
+      ),
     );
   }
 }

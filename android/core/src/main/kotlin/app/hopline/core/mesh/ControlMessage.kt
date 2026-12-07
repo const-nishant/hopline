@@ -1,5 +1,8 @@
 package app.hopline.core.mesh
 
+import app.hopline.core.geo.GeoFix
+import app.hopline.core.geo.SharedLocation
+import java.nio.Buffer
 import java.nio.BufferUnderflowException
 import java.nio.ByteBuffer
 
@@ -19,6 +22,8 @@ sealed interface ControlMessage {
         val name: String,
         val batteryPct: Int,
         val lossReports: List<LossReport>,
+        /** Sent as a tagged extension; phones before 0.4.0 skip it. */
+        val location: SharedLocation? = null,
     ) : ControlMessage
 
     /** Sent to one direct neighbour to measure round-trip time. */
@@ -29,6 +34,12 @@ sealed interface ControlMessage {
 
     /** A one-tap group signal; [code] is a [app.hopline.core.session.GroupSignal] code. */
     data class Signal(val code: Int) : ControlMessage
+
+    /**
+     * A rider needs help ([active]) or has cancelled the call ([active] false). Repeated while
+     * active, so riders who come into range later still hear it.
+     */
+    data class Sos(val active: Boolean, val location: SharedLocation?) : ControlMessage
 
     /** A type added by a newer version: relayed for other riders, otherwise ignored. */
     data class Unsupported(val type: Int) : ControlMessage
@@ -46,6 +57,9 @@ data class ControlEnvelope(val bootId: Long, val counter: Long, val sentAtMs: Lo
  * Forward compatible within protocol version 2: a heartbeat ends with tagged extensions
  * (tag u8, length u8, value) that older phones skip, and unknown message types decode as
  * [ControlMessage.Unsupported] so they are still relayed.
+ *
+ * Buffer positions are moved through [Buffer], not [ByteBuffer]: the covariant ByteBuffer
+ * overloads are missing from older Android versions.
  */
 object ControlCodec {
     const val MAX_NAME_BYTES = 32
@@ -57,6 +71,11 @@ object ControlCodec {
     private const val TYPE_PING = 2
     private const val TYPE_PONG = 3
     private const val TYPE_SIGNAL = 4
+    private const val TYPE_SOS = 5
+    private const val TAG_LOCATION = 1
+    private const val LOCATION_SIZE = 11
+    private const val SOS_ACTIVE = 1
+    private const val SOS_HAS_LOCATION = 2
 
     fun encode(envelope: ControlEnvelope): ByteArray {
         val buf = ByteBuffer.allocate(MAX_PLAIN_SIZE)
@@ -69,6 +88,7 @@ object ControlCodec {
             is ControlMessage.Ping -> buf.putInt(m.token)
             is ControlMessage.Pong -> buf.putInt(m.token)
             is ControlMessage.Signal -> buf.put(m.code.toByte())
+            is ControlMessage.Sos -> putSos(buf, m)
             is ControlMessage.Unsupported -> error("cannot encode unsupported type ${m.type}")
         }
         return buf.array().copyOf(buf.position())
@@ -87,6 +107,7 @@ object ControlCodec {
                 TYPE_PING -> ControlMessage.Ping(buf.getInt())
                 TYPE_PONG -> ControlMessage.Pong(buf.getInt())
                 TYPE_SIGNAL -> ControlMessage.Signal(buf.get().toInt() and 0xFF)
+                TYPE_SOS -> getSos(buf)
                 else -> ControlMessage.Unsupported(type and 0xFF)
             }
             message?.let { ControlEnvelope(bootId, counter, sentAtMs, it) }
@@ -99,6 +120,7 @@ object ControlCodec {
         is ControlMessage.Ping -> TYPE_PING
         is ControlMessage.Pong -> TYPE_PONG
         is ControlMessage.Signal -> TYPE_SIGNAL
+        is ControlMessage.Sos -> TYPE_SOS
         is ControlMessage.Unsupported -> m.type
     }
 
@@ -116,6 +138,35 @@ object ControlCodec {
             buf.putShort(it.sender.toShort())
             buf.put(it.lossPct.coerceIn(0, 100).toByte())
         }
+        m.location?.let {
+            buf.put(TAG_LOCATION.toByte())
+            buf.put(LOCATION_SIZE.toByte())
+            putLocation(buf, it)
+        }
+    }
+
+    private fun putSos(buf: ByteBuffer, m: ControlMessage.Sos) {
+        val flags = (if (m.active) SOS_ACTIVE else 0) or (if (m.location != null) SOS_HAS_LOCATION else 0)
+        buf.put(flags.toByte())
+        m.location?.let { putLocation(buf, it) }
+    }
+
+    private fun getSos(buf: ByteBuffer): ControlMessage.Sos {
+        val flags = buf.get().toInt()
+        val location = if (flags and SOS_HAS_LOCATION != 0) getLocation(buf) else null
+        return ControlMessage.Sos(flags and SOS_ACTIVE != 0, location)
+    }
+
+    private fun putLocation(buf: ByteBuffer, location: SharedLocation) {
+        buf.putInt(location.fix.latE7)
+        buf.putInt(location.fix.lonE7)
+        buf.putShort(location.fix.accuracyM.coerceIn(0, 0xFFFF).toShort())
+        buf.put(location.ageS.coerceIn(0, 255).toByte())
+    }
+
+    private fun getLocation(buf: ByteBuffer): SharedLocation {
+        val fix = GeoFix(buf.getInt(), buf.getInt(), buf.getShort().toInt() and 0xFFFF)
+        return SharedLocation(fix, buf.get().toInt() and 0xFF)
     }
 
     private fun getHeartbeat(buf: ByteBuffer): ControlMessage.Heartbeat? {
@@ -130,19 +181,17 @@ object ControlCodec {
         val reports = List(count) {
             LossReport(buf.getShort().toInt() and 0xFFFF, buf.get().toInt() and 0xFF)
         }
-        if (!skipExtensions(buf)) return null
-        return ControlMessage.Heartbeat(epochs, name, battery, reports)
-    }
-
-    /** Steps over tagged extensions this version does not know; false if one is truncated. */
-    private fun skipExtensions(buf: ByteBuffer): Boolean {
+        var location: SharedLocation? = null
         while (buf.remaining() >= 2) {
-            buf.get()
+            val tag = buf.get().toInt() and 0xFF
             val length = buf.get().toInt() and 0xFF
-            if (length > buf.remaining()) return false
-            buf.position(buf.position() + length)
+            if (length > buf.remaining()) return null
+            val end = buf.position() + length
+            if (tag == TAG_LOCATION && length >= LOCATION_SIZE) location = getLocation(buf)
+            (buf as Buffer).position(end) // skips the rest of a known tag and every unknown one
         }
-        return !buf.hasRemaining()
+        if (buf.hasRemaining()) return null
+        return ControlMessage.Heartbeat(epochs, name, battery, reports, location)
     }
 
     /** UTF-8 encodes [s], cutting at a character boundary so the result fits in [max] bytes. */

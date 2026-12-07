@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import app.hopline.MainActivity
 import app.hopline.R
 import app.hopline.core.audio.TalkMode
+import app.hopline.safety.RideSafety
 
 /**
  * Foreground service that keeps a ride going with the screen off.
@@ -43,6 +44,8 @@ class HoplineService : Service() {
             ACTION_START -> handleStart(intent)
             ACTION_TOGGLE_MUTE -> controller?.toggleMute() ?: endRide()
             ACTION_TOGGLE_TALK -> controller?.toggleTalk() ?: endRide()
+            ACTION_IM_OK -> controller?.imOk() ?: endRide()
+            ACTION_REFRESH_TYPES -> group?.let { if (controller != null) enterForeground(it) }
             else -> endRide()
         }
         return START_NOT_STICKY
@@ -63,7 +66,9 @@ class HoplineService : Service() {
             StatusHub.publishError("Microphone permission is required to ride")
             return endRide()
         }
-        controller = SessionController(applicationContext, group, RidePrefs(this), ::onControlsChanged).also { it.start() }
+        controller = SessionController(
+            applicationContext, group, RidePrefs(this), ::onControlsChanged, selfIntent(ACTION_IM_OK, 4),
+        ).also { it.start() }
         onControlsChanged()
     }
 
@@ -98,11 +103,15 @@ class HoplineService : Service() {
         MicTileService.refresh(this)
     }
 
-    private fun serviceTypes(): Int = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        else -> 0
+    /** Location is added only once precise location is granted: Android 14+ refuses it otherwise. */
+    private fun serviceTypes(): Int {
+        val location = if (RideSafety.hasPreciseLocation(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location
+            else -> 0
+        }
     }
 
     private fun notification(group: GroupConfig): Notification {
@@ -154,6 +163,8 @@ class HoplineService : Service() {
         private const val ACTION_STOP = "app.hopline.action.STOP"
         private const val ACTION_TOGGLE_MUTE = "app.hopline.action.TOGGLE_MUTE"
         private const val ACTION_TOGGLE_TALK = "app.hopline.action.TOGGLE_TALK"
+        private const val ACTION_IM_OK = "app.hopline.action.IM_OK"
+        private const val ACTION_REFRESH_TYPES = "app.hopline.action.REFRESH_TYPES"
 
         /** The running ride, if any. Only touched on the main thread. */
         var controller: SessionController? = null
@@ -163,6 +174,15 @@ class HoplineService : Service() {
         fun start(context: Context, group: GroupConfig) {
             val intent = group.writeTo(Intent(context, HoplineService::class.java).setAction(ACTION_START))
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /**
+         * Re-enters the foreground with the current service types, e.g. adding location after the
+         * rider granted it. Must be called while the app is in the foreground.
+         */
+        fun refreshForegroundTypes(context: Context) {
+            if (controller == null) return
+            context.startService(Intent(context, HoplineService::class.java).setAction(ACTION_REFRESH_TYPES))
         }
 
         fun stop(context: Context) {

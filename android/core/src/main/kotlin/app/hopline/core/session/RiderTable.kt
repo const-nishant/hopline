@@ -1,5 +1,8 @@
 package app.hopline.core.session
 
+import app.hopline.core.geo.Geo
+import app.hopline.core.geo.GeoFix
+import app.hopline.core.geo.SharedLocation
 import app.hopline.core.mesh.ControlMessage
 
 /** What the UI shows for one other rider. */
@@ -12,6 +15,14 @@ data class RiderSnapshot(
     val talking: Boolean,
     val lost: Boolean,
     val rttMs: Long?,
+    /** Metres from this phone, when both positions are known. */
+    val distanceM: Int? = null,
+    /** Degrees clockwise from true north, from this phone towards the rider. */
+    val bearingDeg: Int? = null,
+    /** How old the rider's last known position is, in seconds. */
+    val locationAgeS: Int? = null,
+    /** The rider has called for help and not yet cancelled. */
+    val sos: Boolean = false,
 )
 
 /** A rider went silent long enough to be considered out of range, or came back. */
@@ -44,6 +55,9 @@ class RiderTable(
         var lastVoice = Long.MIN_VALUE / 2
         var lost = false
         var rttMs: Long? = null
+        var fix: GeoFix? = null
+        var fixAtMs = 0L
+        var sos = false
         val beats = ArrayDeque<Long>()
     }
 
@@ -55,6 +69,7 @@ class RiderTable(
         r.hops = distance
         r.batteryPct = heartbeat.batteryPct
         r.lastHeard = nowMs
+        heartbeat.location?.let { place(r, nowMs, it) }
         r.beats.addLast(nowMs)
         if (distance > 1) r.rttMs = null
     }
@@ -64,6 +79,14 @@ class RiderTable(
         val r = riders[sender] ?: return
         r.lastVoice = nowMs
         r.lastHeard = nowMs
+    }
+
+    /** Records a call for help or its cancellation; returns true if the rider's state changed. */
+    fun onSos(nowMs: Long, sender: Int, active: Boolean, location: SharedLocation?): Boolean {
+        val r = riders.getOrPut(sender) { Rider(sender) }
+        r.lastHeard = nowMs
+        location?.let { place(r, nowMs, it) }
+        return (r.sos != active).also { r.sos = active }
     }
 
     /** The rider's announced name, or null before their first heartbeat. */
@@ -83,7 +106,8 @@ class RiderTable(
         }
     }
 
-    fun snapshot(nowMs: Long): List<RiderSnapshot> = riders.values.map { r ->
+    /** [own] is this phone's latest position, if known. */
+    fun snapshot(nowMs: Long, own: GeoFix? = null): List<RiderSnapshot> = riders.values.map { r ->
         while (r.beats.isNotEmpty() && nowMs - r.beats.first() > lostAfterMs) r.beats.removeFirst()
         RiderSnapshot(
             sender = r.sender,
@@ -94,7 +118,18 @@ class RiderTable(
             talking = nowMs - r.lastVoice < talkingHoldMs,
             lost = r.lost,
             rttMs = r.rttMs,
+            distanceM = own?.let { me -> r.fix?.let { Geo.distanceM(me, it).toInt() } },
+            bearingDeg = own?.let { me -> r.fix?.let { Geo.bearingDeg(me, it).toInt() } },
+            locationAgeS = r.fix?.let { ((nowMs - r.fixAtMs) / 1000).toInt() },
+            sos = r.sos,
         )
+    }
+
+    private fun place(r: Rider, nowMs: Long, location: SharedLocation) {
+        val fixAt = nowMs - location.ageS * 1000L
+        if (r.fix != null && fixAt <= r.fixAtMs) return
+        r.fix = location.fix
+        r.fixAtMs = fixAt
     }
 
     fun forget(sender: Int) {

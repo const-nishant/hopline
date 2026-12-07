@@ -35,6 +35,25 @@
 - **Mouth-to-ear latency in the logs is an estimate**: local stages measured, radio delay taken as
   half the round trip per hop. It omits the speaker's capture path and headset delay.
 
+## Location and help calls
+- **Help calls reach only riders in range.** A help call (manual or from the crash alert) goes to
+  Hopline phones within Bluetooth/Wi-Fi range, directly or through other riders' phones. It never
+  calls emergency services or anyone outside the ride. A rider who crashes alone and out of range
+  reaches **no one**. The call repeats every 10 s, so riders who come back into range still get it.
+  It is a helper, not emergency help.
+- **The crash alert is untested on real crashes.** It looks for a hit above 4 g followed by about
+  10 s of near-stillness, then counts down 30 s. These limits are educated guesses: a dropped phone
+  can set it off, and a real crash might not (for example if the phone keeps moving in a sliding
+  bag, or the impact is cushioned). It is off by default.
+- **Positions are shared with everyone holding the group QR**, every 2 s while sharing is on, and
+  are as accurate as the phone's GPS (often 5–20 m; worse in cities and tunnels). Positions older
+  than 30 s are not used; a rider's last position stays visible (greyed after a minute).
+- **Direction arrows are approximate.** While moving faster than about 10 km/h the arrow follows
+  the GPS course; when slower it uses the compass, which a motorcycle's engine and frame can throw
+  off by tens of degrees. With no heading at all, a compass point (e.g. "NE") is shown instead.
+- **Location needs Precise permission and Location switched on.** Hopline uses the phone's GPS
+  directly, not Google's location service, so a first fix can take a minute outdoors.
+
 ## Platform
 - **Requires Google Play services** (Nearby Connections). Phones without it cannot join.
 - **Wi-Fi Aware and BLE Coded PHY are only detected** and shown on the home screen. They are not

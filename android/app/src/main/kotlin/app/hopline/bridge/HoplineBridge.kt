@@ -6,6 +6,7 @@ import android.os.Build
 import app.hopline.core.audio.TalkMode
 import app.hopline.core.session.GroupSignal
 import app.hopline.nearby.TransportCapabilities
+import app.hopline.safety.RideSafety
 import app.hopline.service.GroupConfig
 import app.hopline.service.HoplineService
 import app.hopline.service.RidePrefs
@@ -68,6 +69,20 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
                 HoplineService.controller?.setHelmetButton(enabled)
                 result.success(null)
             }
+            "setLocationSharing" -> setLocationSharing(call, result)
+            "setCrashDetection" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                prefs.crashDetection = enabled
+                result.success(HoplineService.controller?.setCrashDetection(enabled) ?: true)
+            }
+            "callForHelp" -> {
+                HoplineService.controller?.callForHelp()
+                result.success(null)
+            }
+            "imOk" -> {
+                HoplineService.controller?.imOk()
+                result.success(null)
+            }
             "setMuted" -> {
                 HoplineService.controller?.setMuted(call.argument<Boolean>("muted") == true)
                 result.success(null)
@@ -96,6 +111,16 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
         prefs.lastGroup = group
         HoplineService.start(context, group)
         result.success(null)
+    }
+
+    /** Answers false if precise location is missing, so the UI can explain. */
+    private fun setLocationSharing(call: MethodCall, result: MethodChannel.Result) {
+        val enabled = call.argument<Boolean>("enabled") == true
+        if (enabled && !RideSafety.hasPreciseLocation(context)) return result.success(false)
+        prefs.locationSharing = enabled
+        HoplineService.controller?.setLocationSharing(enabled)
+        if (enabled) HoplineService.refreshForegroundTypes(context)
+        result.success(true)
     }
 
     private fun sendSignal(call: MethodCall, result: MethodChannel.Result) {

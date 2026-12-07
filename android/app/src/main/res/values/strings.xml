@@ -10,6 +10,13 @@
     <string name="action_unmute">Unmute</string>
     <string name="action_talk">Talk</string>
     <string name="action_stop_talking">Stop talking</string>
+    <string name="alert_channel">Help calls</string>
+    <string name="help_title_crash">Possible crash</string>
+    <string name="help_title_call">Help call active</string>
+    <string name="help_countdown">Alerting the group in %1$d s. Tap I\'m OK to cancel.</string>
+    <string name="help_sent">Help call sent to the group.</string>
+    <string name="action_im_ok">I\'m OK</string>
+    <string name="rider_help_text">Open Hopline to see where.</string>
     <string name="tile_label">Hopline mic</string>
     <string name="tile_live">On</string>
     <string name="tile_muted">Muted</string>

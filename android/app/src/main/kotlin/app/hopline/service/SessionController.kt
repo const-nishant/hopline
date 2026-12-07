@@ -1,6 +1,7 @@
 package app.hopline.service
 
 import android.Manifest
+import android.app.PendingIntent
 import android.content.Context
 import android.os.BatteryManager
 import android.os.Handler
@@ -19,14 +20,17 @@ import app.hopline.audio.OpusCodecFactory
 import app.hopline.core.audio.TalkMode
 import app.hopline.core.audio.VoiceGate
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.geo.Geo
 import app.hopline.core.session.GroupSignal
 import app.hopline.core.session.RiderEvent
+import app.hopline.core.session.RiderSnapshot
 import app.hopline.core.session.Session
 import app.hopline.core.session.SessionEvents
 import app.hopline.core.session.SessionIdentity
 import app.hopline.core.session.SessionSnapshot
 import app.hopline.metrics.MetricsLog
 import app.hopline.nearby.NearbyTransport
+import app.hopline.safety.RideSafety
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.CountDownLatch
@@ -34,17 +38,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Runs one ride: owns the session thread, the radio transport, the audio threads, audio routing,
- * spoken alerts, the helmet button, the wake lock and the metrics log.
+ * spoken alerts, the helmet button, location and crash safety, the wake lock and the metrics log.
  *
  * Created, controlled and stopped by [HoplineService] and its callers on the main thread.
- * [onControlsChanged] runs on the main thread after mute, talk or talk mode change, so the
- * notification and the Quick Settings tile can follow.
+ * [onControlsChanged] runs on the main thread after mute, talk, talk mode or the help call
+ * change, so the notification and the Quick Settings tile can follow.
  */
 class SessionController(
     private val context: Context,
     private val group: GroupConfig,
     private val prefs: RidePrefs,
     private val onControlsChanged: () -> Unit,
+    private val imOkIntent: PendingIntent,
 ) : SessionEvents {
     private val random = SecureRandom()
     private val thread = HandlerThread("hopline-session", Process.THREAD_PRIORITY_AUDIO).apply { start() }
@@ -80,6 +85,10 @@ class SessionController(
         onPlaying = { ducker.hold(VOICE_HOLDER, it) },
     )
 
+    private val notifier = AlertNotifier(context)
+    private val safety = RideSafety(context, handler, session, announcer, ::onHelpChanged)
+    private val ridersNeedingHelp = HashSet<Int>()
+
     @Volatile private var route = AudioRoute.SPEAKER
     private val router = AudioRouter(context) { route = it }
     private var ticks = 0
@@ -91,6 +100,8 @@ class SessionController(
         wakeLock.acquire(MAX_RIDE_MS)
         router.start()
         setHelmetButton(prefs.helmetButton)
+        safety.setSharing(prefs.locationSharing)
+        safety.setCrashDetection(prefs.crashDetection)
         handler.post {
             session.start()
             handler.post(statusTick)
@@ -102,6 +113,7 @@ class SessionController(
         audio.stop()
         helmetButton?.close()
         helmetButton = null
+        safety.stop()
         router.stop()
         val stopped = CountDownLatch(1)
         handler.post {
@@ -114,6 +126,8 @@ class SessionController(
         thread.quitSafely()
         announcer.close()
         ducker.release()
+        notifier.clearOwnHelp()
+        synchronized(ridersNeedingHelp) { ridersNeedingHelp.forEach(notifier::clearRiderNeedsHelp) }
         if (wakeLock.isHeld) wakeLock.release()
     }
 
@@ -156,6 +170,24 @@ class SessionController(
         helmetButton = if (enabled) HelmetButton(context, ::onHelmetButton) else null
     }
 
+    /** False if precise location is not granted; the choice is remembered either way. */
+    fun setLocationSharing(enabled: Boolean): Boolean {
+        prefs.locationSharing = enabled
+        return safety.setSharing(enabled)
+    }
+
+    /** False if the phone has no accelerometer. */
+    fun setCrashDetection(enabled: Boolean): Boolean {
+        prefs.crashDetection = enabled
+        return safety.setCrashDetection(enabled)
+    }
+
+    fun callForHelp() = safety.callForHelp()
+
+    fun imOk() = safety.imOk()
+
+    val helpPending: Boolean get() = safety.helpPending
+
     fun sendSignal(signal: GroupSignal) {
         handler.post { session.sendSignal(signal) }
     }
@@ -172,13 +204,46 @@ class SessionController(
 
     override fun onBitrateChanged(bitsPerSecond: Int) = Unit
 
+    override fun onSos(rider: RiderSnapshot, active: Boolean) {
+        val name = rider.name.ifEmpty { UNKNOWN_RIDER }
+        if (!active) {
+            synchronized(ridersNeedingHelp) { ridersNeedingHelp -= rider.sender }
+            notifier.clearRiderNeedsHelp(rider.sender)
+            return alert("sosCancelled", name, "$name is OK")
+        }
+        val distance = rider.distanceM
+        val bearing = rider.bearingDeg
+        val where = if (distance != null && bearing != null) {
+            ", ${Geo.spokenDistance(distance)} to the ${Geo.cardinal(bearing)}"
+        } else {
+            ""
+        }
+        val text = "$name needs help$where"
+        synchronized(ridersNeedingHelp) { ridersNeedingHelp += rider.sender }
+        notifier.showRiderNeedsHelp(rider.sender, text)
+        alert("sos", name, text)
+    }
+
+    /** Main thread. */
+    private fun onHelpChanged() {
+        if (safety.helpPending) notifier.showOwnHelp(safety.countdownLeftS, imOkIntent) else notifier.clearOwnHelp()
+        onControlsChanged()
+    }
+
     private fun alert(kind: String, name: String, text: String) {
         StatusHub.publishAlert(kind, name, text)
         announcer.announce(text)
     }
 
-    /** Push-to-talk mode: latch talking. Voice mode: mute. A rising tone means the mic is now live. */
+    /**
+     * During a crash countdown or help call: "I'm OK". Otherwise push-to-talk mode latches talking
+     * and voice mode mutes; a rising tone means the mic is now live.
+     */
     private fun onHelmetButton() {
+        if (safety.helpPending) {
+            safety.imOk()
+            return
+        }
         if (gate.mode == TalkMode.PUSH_TO_TALK) toggleTalk() else toggleMute()
         val live = !gate.muted && (gate.mode != TalkMode.PUSH_TO_TALK || gate.pushToTalkHeld)
         announcer.chime(on = live)
@@ -186,6 +251,7 @@ class SessionController(
 
     private val statusTick = object : Runnable {
         override fun run() {
+            if (ticks % TICKS_PER_SECOND == 0) safety.tick()
             if (ticks++ % TICKS_PER_PERIOD == 0) {
                 session.periodic()
                 metrics.onPeriod(
@@ -217,6 +283,13 @@ class SessionController(
         "pushToTalk" to gate.pushToTalkHeld,
         "spokenAlerts" to announcer.spoken,
         "helmetButton" to (helmetButton != null),
+        "locationSharing" to safety.sharing,
+        "gpsOn" to safety.gpsOn,
+        "hasFix" to (s.ownFix != null),
+        "heading" to safety.headingDeg,
+        "crashDetection" to safety.crashDetection,
+        "crashCountdown" to safety.countdownLeftS,
+        "helpCallActive" to safety.helpCallActive,
         "route" to route.name.lowercase(),
         "bitrate" to s.bitrate,
         "relayed" to s.relayed,
@@ -232,6 +305,10 @@ class SessionController(
                 "talking" to it.talking,
                 "lost" to it.lost,
                 "rttMs" to it.rttMs,
+                "distanceM" to it.distanceM,
+                "bearingDeg" to it.bearingDeg,
+                "locationAgeS" to it.locationAgeS,
+                "sos" to it.sos,
             )
         },
     )
@@ -241,6 +318,7 @@ class SessionController(
     private companion object {
         const val STATUS_INTERVAL_MS = 250L
         const val TICKS_PER_PERIOD = (Session.HEARTBEAT_INTERVAL_MS / STATUS_INTERVAL_MS).toInt()
+        const val TICKS_PER_SECOND = (1_000 / STATUS_INTERVAL_MS).toInt()
         const val MAX_RIDE_MS = 12 * 60 * 60 * 1000L
         const val STOP_TIMEOUT_MS = 1_000L
         const val VOICE_HOLDER = "voice"

@@ -3,6 +3,7 @@ package app.hopline.core.session
 import app.hopline.core.audio.AudioFormat
 import app.hopline.core.audio.FakeCodec
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.geo.GeoFix
 import app.hopline.core.mesh.ControlMessage
 import app.hopline.core.mesh.EpochPair
 import app.hopline.core.transport.LinkProfile
@@ -106,6 +107,11 @@ class SessionSimTest {
         val riderEvents = mutableListOf<RiderEvent>()
         val bitrates = mutableListOf<Int>()
         val signals = mutableListOf<Pair<String?, GroupSignal>>()
+        val sos = mutableListOf<Pair<String?, Boolean>>()
+
+        override fun onSos(rider: RiderSnapshot, active: Boolean) {
+            sos += rider.name to active
+        }
 
         override fun onSignal(riderName: String?, signal: GroupSignal) {
             signals += riderName to signal
@@ -158,6 +164,48 @@ class SessionSimTest {
         assertEquals(listOf<Pair<String?, GroupSignal>>("a" to GroupSignal.REGROUP), riders[2].events.signals)
         assertEquals(riders[2].events.signals, riders[1].events.signals)
         assertTrue(riders[0].events.signals.isEmpty(), "no echo to the sender")
+    }
+
+    @Test
+    fun `shared locations give distance and bearing two hops away`() {
+        val riders = listOf(rider("a", 1), rider("b", 2), rider("c", 3))
+        net.chain(listOf("a", "b", "c"))
+        riders.forEach { it.session.start() }
+        riders[0].session.setLocation(GeoFix.of(18.5204, 73.8567, 5f), net.nowMs())
+        riders[2].session.setLocation(GeoFix.of(18.5304, 73.8567, 5f), net.nowMs())
+        runPeriodic(riders, untilMs = 4_000)
+        net.advanceBy(3_000)
+
+        val aSeenFromC = riders[2].session.snapshot().riders.single { it.name == "a" }
+        assertEquals(1112.0, aSeenFromC.distanceM!!.toDouble(), 2.0)
+        assertEquals(180, aSeenFromC.bearingDeg)
+        val aSeenFromB = riders[1].session.snapshot().riders.single { it.name == "a" }
+        assertEquals(null, aSeenFromB.distanceM, "b has no position of its own")
+        assertTrue(aSeenFromB.locationAgeS!! <= 2)
+    }
+
+    @Test
+    fun `an sos is reported once per change and carries the position`() {
+        val riders = listOf(rider("a", 1), rider("b", 2), rider("c", 3))
+        net.chain(listOf("a", "b", "c"))
+        riders.forEach { it.session.start() }
+        runPeriodic(riders, untilMs = 4_000)
+        net.advanceBy(3_000)
+        riders[0].session.setLocation(GeoFix.of(18.5204, 73.8567, 5f), net.nowMs())
+        riders[2].session.setLocation(GeoFix.of(18.5204, 73.8667, 5f), net.nowMs())
+
+        repeat(3) {
+            riders[0].session.sendSos(active = true)
+            net.advanceBy(500)
+        }
+        val during = riders[2].session.snapshot().riders.single { it.name == "a" }
+        riders[0].session.sendSos(active = false)
+        net.advanceBy(500)
+
+        assertEquals(listOf<Pair<String?, Boolean>>("a" to true, "a" to false), riders[2].events.sos)
+        assertTrue(during.sos)
+        assertEquals(270, during.bearingDeg)
+        assertTrue(riders[2].session.snapshot().riders.none { it.sos })
     }
 
     @Test

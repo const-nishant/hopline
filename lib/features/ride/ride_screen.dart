@@ -9,6 +9,7 @@ import '../../theme/app_theme.dart';
 import '../group/invite_qr.dart';
 import 'ride_providers.dart';
 import 'ride_sheets.dart';
+import 'safety_widgets.dart';
 import 'ride_widgets.dart';
 
 /// The in-ride screen: talk control, talk mode, group signals, rider list and lost-rider banner.
@@ -49,6 +50,13 @@ class RideScreen extends ConsumerWidget {
           slivers: [
             SliverList.list(
               children: [
+                if (status.helpPending)
+                  OwnHelpCard(
+                    status: status,
+                    onImOk: () => unawaited(channel.imOk()),
+                  ),
+                for (final rider in status.ridersNeedingHelp)
+                  HelpBanner(rider: rider),
                 if (lost.isNotEmpty) LostBanner(riders: lost),
                 if (status.foreignVersion != null)
                   const WarningBanner(message: WarningBanner.foreignVersion),
@@ -96,7 +104,7 @@ class RideScreen extends ConsumerWidget {
                 const Divider(height: 32),
               ],
             ),
-            _RiderList(riders: status.riders),
+            _RiderList(riders: status.riders, heading: status.heading),
           ],
         ),
       ),
@@ -144,9 +152,10 @@ class _LinkStrip extends StatelessWidget {
 }
 
 class _RiderList extends StatelessWidget {
-  const _RiderList({required this.riders});
+  const _RiderList({required this.riders, this.heading});
 
   final List<Rider> riders;
+  final int? heading;
 
   @override
   Widget build(BuildContext context) {
@@ -164,8 +173,11 @@ class _RiderList extends StatelessWidget {
     }
     return SliverList.builder(
       itemCount: riders.length,
-      itemBuilder: (context, i) =>
-          RiderTile(key: ValueKey(riders[i].id), rider: riders[i]),
+      itemBuilder: (context, i) => RiderTile(
+        key: ValueKey(riders[i].id),
+        rider: riders[i],
+        heading: heading,
+      ),
     );
   }
 }

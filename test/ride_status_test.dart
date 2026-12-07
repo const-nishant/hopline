@@ -19,6 +19,13 @@ void main() {
       'foreignVersion': 1,
       'spokenAlerts': false,
       'helmetButton': true,
+      'locationSharing': true,
+      'gpsOn': true,
+      'hasFix': true,
+      'heading': 90,
+      'crashDetection': true,
+      'crashCountdown': 12,
+      'helpCallActive': false,
       'riders': [
         {
           'id': 7,
@@ -29,6 +36,10 @@ void main() {
           'talking': true,
           'lost': false,
           'rttMs': 42,
+          'distanceM': 340,
+          'bearingDeg': 45,
+          'locationAgeS': 3,
+          'sos': true,
         },
         {
           'id': 9,
@@ -53,6 +64,11 @@ void main() {
     expect(status.foreignVersion, 1);
     expect(status.spokenAlerts, isFalse);
     expect(status.helmetButton, isTrue);
+    expect(status.heading, 90);
+    expect(status.crashCountdown, 12);
+    expect(status.helpPending, isTrue);
+    expect(status.ridersNeedingHelp.single.distanceM, 340);
+    expect(status.riders.last.distanceM, isNull);
   });
 
   test('a stopped service parses as idle', () {
@@ -84,6 +100,14 @@ void main() {
       'text': 'Ravi is back',
     });
     expect((back as AlertEvent).urgent, isFalse);
+    final sos = RideEvent.fromMap(<Object?, Object?>{
+      'type': 'alert',
+      'kind': 'sos',
+      'name': 'Ravi',
+      'text': 'Ravi needs help',
+    });
+    expect((sos as AlertEvent).kind, AlertKind.sos);
+    expect(sos.urgent, isTrue);
     expect(
       RideEvent.fromMap(<Object?, Object?>{'type': 'error', 'message': 'x'}),
       isA<ErrorEvent>(),

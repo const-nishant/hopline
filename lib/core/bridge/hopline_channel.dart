@@ -77,6 +77,26 @@ class HoplineChannel {
   Future<void> setHelmetButton({required bool enabled}) =>
       _control.invokeMethod<void>('setHelmetButton', {'enabled': enabled});
 
+  /// Returns false if Android has not granted precise location.
+  Future<bool> setLocationSharing({required bool enabled}) async =>
+      await _control.invokeMethod<bool>('setLocationSharing', {
+        'enabled': enabled,
+      }) ??
+      false;
+
+  /// Returns false if the phone has no accelerometer.
+  Future<bool> setCrashDetection({required bool enabled}) async =>
+      await _control.invokeMethod<bool>('setCrashDetection', {
+        'enabled': enabled,
+      }) ??
+      false;
+
+  /// Calls the group for help at once; repeated until [imOk].
+  Future<void> callForHelp() => _control.invokeMethod<void>('callForHelp');
+
+  /// Cancels a crash countdown or a help call.
+  Future<void> imOk() => _control.invokeMethod<void>('imOk');
+
   Future<void> setMuted({required bool muted}) =>
       _control.invokeMethod<void>('setMuted', {'muted': muted});
 }

@@ -1,5 +1,7 @@
 package app.hopline.core.mesh
 
+import app.hopline.core.geo.GeoFix
+import app.hopline.core.geo.SharedLocation
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -37,6 +39,27 @@ class ControlCodecTest {
     fun `types from newer versions decode as unsupported so they can be relayed`() {
         val bytes = ControlCodec.encode(ControlEnvelope(1, 2, 3, ControlMessage.Ping(5))).also { it[0] = 42 }
         assertEquals(ControlEnvelope(1, 2, 3, ControlMessage.Unsupported(42)), ControlCodec.decode(bytes))
+    }
+
+    @Test
+    fun `heartbeat location and sos round trip`() {
+        val here = SharedLocation(GeoFix(185_204_000, 738_567_000, 12), ageS = 3)
+        listOf(
+            heartbeat.copy(location = here),
+            ControlMessage.Sos(active = true, location = here),
+            ControlMessage.Sos(active = false, location = null),
+        ).forEach {
+            val env = ControlEnvelope(1, 2, 3, it)
+            assertEquals(env, ControlCodec.decode(ControlCodec.encode(env)))
+        }
+    }
+
+    @Test
+    fun `a location extension sits among unknown ones`() {
+        val here = SharedLocation(GeoFix(-338_688_000, 1_512_093_000, 5), ageS = 0)
+        val bytes = ControlCodec.encode(ControlEnvelope(1, 2, 3, heartbeat.copy(location = here)))
+        val withUnknown = bytes + byteArrayOf(99, 2, 7, 7)
+        assertEquals(here, (ControlCodec.decode(withUnknown)?.message as ControlMessage.Heartbeat).location)
     }
 
     @Test

@@ -25,6 +25,10 @@ class Rider {
     required this.talking,
     required this.lost,
     this.rttMs,
+    this.distanceM,
+    this.bearingDeg,
+    this.locationAgeS,
+    this.sos = false,
   });
 
   factory Rider.fromMap(Map<Object?, Object?> m) => Rider(
@@ -35,7 +39,11 @@ class Rider {
     battery: _int(m['battery']),
     talking: m['talking'] == true,
     lost: m['lost'] == true,
-    rttMs: m['rttMs'] is int ? m['rttMs'] as int : null,
+    rttMs: _intOrNull(m['rttMs']),
+    distanceM: _intOrNull(m['distanceM']),
+    bearingDeg: _intOrNull(m['bearingDeg']),
+    locationAgeS: _intOrNull(m['locationAgeS']),
+    sos: m['sos'] == true,
   );
 
   final int id;
@@ -52,6 +60,18 @@ class Rider {
   final bool talking;
   final bool lost;
   final int? rttMs;
+
+  /// Metres away, when both phones share their location.
+  final int? distanceM;
+
+  /// Degrees clockwise from true north, from this phone towards the rider.
+  final int? bearingDeg;
+
+  /// Age of the rider's last shared position in seconds.
+  final int? locationAgeS;
+
+  /// The rider has called for help.
+  final bool sos;
 }
 
 /// The full state of the ride service.
@@ -73,6 +93,13 @@ class RideStatus {
     this.foreignVersion,
     this.spokenAlerts = true,
     this.helmetButton = false,
+    this.locationSharing = false,
+    this.gpsOn = false,
+    this.hasFix = false,
+    this.heading,
+    this.crashDetection = false,
+    this.crashCountdown,
+    this.helpCallActive = false,
   });
 
   factory RideStatus.fromMap(Map<Object?, Object?> m) {
@@ -92,6 +119,13 @@ class RideStatus {
       bitrate: _int(m['bitrate']),
       spokenAlerts: m['spokenAlerts'] != false,
       helmetButton: m['helmetButton'] == true,
+      locationSharing: m['locationSharing'] == true,
+      gpsOn: m['gpsOn'] == true,
+      hasFix: m['hasFix'] == true,
+      heading: _intOrNull(m['heading']),
+      crashDetection: m['crashDetection'] == true,
+      crashCountdown: _intOrNull(m['crashCountdown']),
+      helpCallActive: m['helpCallActive'] == true,
       foreignVersion: m['foreignVersion'] is int
           ? m['foreignVersion'] as int
           : null,
@@ -139,6 +173,33 @@ class RideStatus {
   /// The headset's media button talks (push-to-talk) or mutes (voice mode).
   final bool helmetButton;
 
+  /// This phone shares its GPS position and shows where riders are.
+  final bool locationSharing;
+
+  /// The phone's location setting allows GPS.
+  final bool gpsOn;
+
+  /// A recent GPS fix is available.
+  final bool hasFix;
+
+  /// Degrees from true north the rider faces, if known.
+  final int? heading;
+  final bool crashDetection;
+
+  /// Seconds left before a detected crash is reported to the group.
+  final int? crashCountdown;
+
+  /// This rider's call for help has gone out and not been cancelled.
+  final bool helpCallActive;
+
+  /// A crash countdown or help call is running and can be cancelled with "I'm OK".
+  bool get helpPending => crashCountdown != null || helpCallActive;
+
+  List<Rider> get ridersNeedingHelp => [
+    for (final r in riders)
+      if (r.sos) r,
+  ];
+
   List<Rider> get lostRiders => [
     for (final r in riders)
       if (r.lost) r,
@@ -177,7 +238,9 @@ class StatusEvent extends RideEvent {
 enum AlertKind {
   lost,
   returned,
-  signal;
+  signal,
+  sos,
+  sosCancelled;
 
   static AlertKind fromWire(Object? value) =>
       values.firstWhere((k) => k.name == value, orElse: () => signal);
@@ -198,7 +261,8 @@ class AlertEvent extends RideEvent {
   final String text;
 
   /// Whether this needs the rider's attention right away, worth a strong vibration.
-  bool get urgent => kind != AlertKind.returned;
+  bool get urgent =>
+      kind != AlertKind.returned && kind != AlertKind.sosCancelled;
 }
 
 class ErrorEvent extends RideEvent {
@@ -232,5 +296,7 @@ class Capabilities {
 }
 
 int _int(Object? v) => v is int ? v : 0;
+
+int? _intOrNull(Object? v) => v is int ? v : null;
 
 String _string(Object? v) => v is String ? v : '';

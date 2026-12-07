@@ -4,6 +4,8 @@ import app.hopline.core.Clock
 import app.hopline.core.audio.CodecFactory
 import app.hopline.core.audio.Playout
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.geo.GeoFix
+import app.hopline.core.geo.SharedLocation
 import app.hopline.core.mesh.ControlMessage
 import app.hopline.core.mesh.MeshListener
 import app.hopline.core.mesh.MeshRouter
@@ -29,6 +31,9 @@ interface SessionEvents {
 
     /** Another rider sent [signal]; [riderName] is null if their heartbeat has not arrived yet. */
     fun onSignal(riderName: String?, signal: GroupSignal)
+
+    /** [rider] called for help ([active]) or cancelled the call. Only changes are reported. */
+    fun onSos(rider: RiderSnapshot, active: Boolean)
 }
 
 /** Everything the UI needs, captured at one moment. */
@@ -43,6 +48,8 @@ data class SessionSnapshot(
     val clockSkewMs: Long?,
     /** Recent protocol version of a neighbour this phone cannot talk to, or null. */
     val foreignVersion: Int?,
+    /** This phone's position, if location sharing is on and a fix is recent. */
+    val ownFix: GeoFix? = null,
 )
 
 /**
@@ -79,6 +86,8 @@ class Session(
     private var lastSkewAt: Long? = null
     private var foreignVersion = 0
     private var foreignVersionAt: Long? = null
+    private var ownFix: GeoFix? = null
+    private var ownFixAtMs = 0L
 
     fun start() = router.start()
 
@@ -89,6 +98,15 @@ class Session(
 
     /** Sends one encoded voice frame from the local microphone. */
     fun sendVoice(packet: ByteArray) = router.sendVoice(packet, bitrate.isLow)
+
+    /** Records this phone's latest position, taken at [fixAtMs] on the session clock; null clears it. */
+    fun setLocation(fix: GeoFix?, fixAtMs: Long) {
+        ownFix = fix
+        ownFixAtMs = fixAtMs
+    }
+
+    /** Floods a call for help, or its cancellation, with this phone's position if known. */
+    fun sendSos(active: Boolean) = router.broadcast(ControlMessage.Sos(active, sharedLocation()))
 
     /** Floods [signal] to every rider in range. */
     fun sendSignal(signal: GroupSignal) = router.broadcast(ControlMessage.Signal(signal.code))
@@ -107,11 +125,12 @@ class Session(
         linkState = linkState,
         neighbours = knownNeighbours.size,
         senderId = router.senderId,
-        riders = riders.snapshot(clock.nowMs()),
+        riders = riders.snapshot(clock.nowMs(), freshFix()),
         bitrate = bitrate.bitrate,
         relayed = router.stats.relayed,
         clockSkewMs = lastSkewAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { lastSkewMs },
         foreignVersion = foreignVersionAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { foreignVersion },
+        ownFix = freshFix(),
     )
 
     override fun onVoice(frame: VoiceFrame) {
@@ -127,6 +146,11 @@ class Session(
             is ControlMessage.Ping -> router.sendDirect(via, ControlMessage.Pong(message.token))
             is ControlMessage.Pong -> onPong(message.token)
             is ControlMessage.Signal -> GroupSignal.fromCode(message.code)?.let { events.onSignal(riders.nameOf(sender), it) }
+            is ControlMessage.Sos ->
+                if (riders.onSos(clock.nowMs(), sender, message.active, message.location)) {
+                    riders.snapshot(clock.nowMs(), freshFix()).firstOrNull { it.sender == sender }
+                        ?.let { events.onSos(it, message.active) }
+                }
             is ControlMessage.Unsupported -> Unit // the router never delivers these
         }
     }
@@ -172,9 +196,16 @@ class Session(
     }
 
     private fun heartbeat() {
-        val hb = ControlMessage.Heartbeat(router.epochs, identity.riderName, batteryPct(), loss.drainReports())
+        val hb = ControlMessage.Heartbeat(
+            router.epochs, identity.riderName, batteryPct(), loss.drainReports(), sharedLocation(),
+        )
         router.broadcast(hb)
     }
+
+    private fun freshFix(): GeoFix? = ownFix?.takeIf { clock.nowMs() - ownFixAtMs < MAX_FIX_AGE_MS }
+
+    private fun sharedLocation(): SharedLocation? =
+        freshFix()?.let { SharedLocation(it, ((clock.nowMs() - ownFixAtMs) / 1000).toInt()) }
 
     private fun pingNeighbours(now: Long) {
         pendingPings.values.removeIf { now - it.second > PING_TIMEOUT_MS }
@@ -189,5 +220,8 @@ class Session(
         const val HEARTBEAT_INTERVAL_MS = 2_000L
         private const val PING_TIMEOUT_MS = 5_000L
         private const val SKEW_WARNING_MS = 10_000L
+
+        /** Older fixes are not shared or used for distances: at riding speed they are far off. */
+        const val MAX_FIX_AGE_MS = 30_000L
     }
 }

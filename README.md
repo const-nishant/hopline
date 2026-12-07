@@ -11,6 +11,11 @@ of the group can hear the leader through the phones in between. No internet, no 
 - Voice-activated or push-to-talk; Bluetooth headsets are used automatically.
 - Lost riders and one-tap group signals (stop, fuel, regroup, hazard, slow down, all good) are
   spoken through the headset. Music from other apps is lowered while riders talk.
+- Optional location sharing: each rider's distance and an arrow pointing to them, using the GPS
+  course while moving and the compass when stopped.
+- Help calls: *Hold to call riders for help*, or an opt-in crash alert. Both reach **only Hopline
+  riders within radio range** (directly or through relays); Hopline never calls emergency
+  services. See the crash alert limits in LIMITS.md.
 - Mute from the notification or a Quick Settings tile (**Hopline mic**); in push-to-talk mode the
   notification has a Talk button. The headset play/pause button can talk or mute (experimental,
   off by default, in the ride settings).
@@ -99,11 +104,11 @@ android/app/src/main/
 | Permission | Android versions | Why |
 |---|---|---|
 | Microphone (`RECORD_AUDIO`) | all | capture voice |
-| Location (`ACCESS_COARSE/FINE_LOCATION`) | 8 – 12L (API 26–32) | Nearby needs it to scan for Bluetooth/Wi-Fi peers. Location services must also be switched on. Hopline never reads your location. |
+| Location (`ACCESS_COARSE/FINE_LOCATION`) | 8 – 12L (API 26–32) at ride start; any version for location sharing | Nearby needs it to scan for Bluetooth/Wi-Fi peers. Location services must also be switched on. Hopline reads your position only while *Share my location* is on, and sends it only to riders in the group. Choose **Precise**. |
 | Nearby devices (`BLUETOOTH_SCAN/ADVERTISE/CONNECT`) | 12+ (API 31+) | find and connect to other riders' phones |
 | Nearby Wi-Fi devices (`NEARBY_WIFI_DEVICES`) | 13+ (API 33+) | Wi-Fi links between phones |
-| Notifications (`POST_NOTIFICATIONS`) | 13+ (API 33+), optional | the ride notification with Mute and Leave buttons |
-| Install-time: foreground service (microphone, connected device), wake lock, modify audio settings, Bluetooth/Wi-Fi state | — | keep the ride running with the screen off and route audio to a headset |
+| Notifications (`POST_NOTIFICATIONS`) | 13+ (API 33+), optional | the ride notification with Mute and Leave buttons, and help-call alerts |
+| Install-time: foreground service (microphone, connected device, location), wake lock, modify audio settings, Bluetooth/Wi-Fi state | — | keep the ride running with the screen off, share location with the screen off, and route audio to a headset |
 
 The app asks for these when you start or join a ride. If one is refused permanently, the error
 offers a button to open the app's settings.
@@ -178,6 +183,19 @@ Use phones A, B and C. Run the phone setup above on all three. Record the Androi
 - [ ] Turn on *Helmet button* on B, then press the headset's play/pause (or call) button: B mutes in
       voice mode (falling tone) and unmutes (rising tone), or talks in push-to-talk mode. Note the
       headset model either way. Start a music app afterwards: it takes the button back.
+
+**Location and help (outdoors)**
+- [ ] Turn on *Share my location* on A and B (ride settings) and allow precise location. Once both
+      have a GPS fix, each shows the other's distance and an arrow. Walk apart: the distance grows.
+      Turn and face each other: the arrow points ahead.
+- [ ] Lock A's screen for 5 minutes while walking: B still sees A's distance update.
+- [ ] On A: *Send a signal* → hold *Hold to call riders for help*. B hears "A needs help, … metres to
+      the …", sees a red banner and a heads-up notification. A taps *I'm OK*: B hears "A is OK"
+      and the banner goes.
+- [ ] Turn on *Crash alert* on A, then drop A onto a cushion from about a metre and leave it still.
+      Within ~15 s a 30 s countdown starts and is spoken; cancel it with *I'm OK* (screen,
+      notification or helmet button). Repeat and let it run out: B gets the help call.
+- [ ] Ride normally for 30 minutes with *Crash alert* on. Note any false countdowns.
 
 **Relay (needs space)**
 - [ ] Walk A and C apart until they lose each other, with B halfway. A and C should show each other

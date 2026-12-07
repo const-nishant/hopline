@@ -168,7 +168,77 @@ void main() {
     final switches = tester.widgetList<SwitchListTile>(
       find.byType(SwitchListTile),
     );
-    expect(switches.map((s) => s.value), [false, true]);
+    expect(switches.map((s) => s.value), [false, true, false, false]);
+  });
+
+  testWidgets('a rider calling for help is shown with distance and direction', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _pump(
+      tester,
+      const RideStatus(
+        running: true,
+        heading: 90,
+        riders: [
+          Rider(
+            id: 3,
+            name: 'Asha',
+            hops: 1,
+            signal: 4,
+            battery: 50,
+            talking: false,
+            lost: false,
+            distanceM: 1234,
+            bearingDeg: 45,
+            locationAgeS: 2,
+            sos: true,
+          ),
+        ],
+      ),
+    );
+    expect(find.text('Asha needs help · 1.2 km NE'), findsOneWidget);
+    expect(find.text('1.2 km'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('1.2 km, to your left')),
+      findsOneWidget,
+    );
+    semantics.dispose();
+  });
+
+  testWidgets("a crash countdown is cancelled with I'm OK", (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(tester, const RideStatus(running: true, crashCountdown: 17));
+    expect(find.textContaining('Alerting the group in 17 s'), findsOneWidget);
+    await tester.tap(find.text("I'm OK"));
+    expect(calls.single.method, 'imOk');
+  });
+
+  testWidgets('calling for help needs a long press', (tester) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(tester, const RideStatus(running: true));
+    await tester.tap(find.text('Send a signal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hold to call riders for help'));
+    await tester.pump();
+    expect(calls, isEmpty);
+    await tester.longPress(find.text('Hold to call riders for help'));
+    await tester.pumpAndSettle();
+    expect(calls.single.method, 'callForHelp');
   });
 
   testWidgets('an empty group explains what to do', (tester) async {

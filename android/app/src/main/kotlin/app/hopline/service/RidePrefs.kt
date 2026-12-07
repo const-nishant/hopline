@@ -73,6 +73,16 @@ class RidePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_HELMET, false)
         set(value) = prefs.edit().putBoolean(KEY_HELMET, value).apply()
 
+    /** Share this phone's GPS position with the group and show where riders are. */
+    var locationSharing: Boolean
+        get() = prefs.getBoolean(KEY_LOCATION, false)
+        set(value) = prefs.edit().putBoolean(KEY_LOCATION, value).apply()
+
+    /** Watch the accelerometer for a crash; off until the rider opts in. */
+    var crashDetection: Boolean
+        get() = prefs.getBoolean(KEY_CRASH, false)
+        set(value) = prefs.edit().putBoolean(KEY_CRASH, value).apply()
+
     var talkMode: TalkMode
         get() = TalkMode.entries.firstOrNull { it.name == prefs.getString(KEY_MODE, null) } ?: TalkMode.VOICE_ACTIVATED
         set(value) = prefs.edit().putString(KEY_MODE, value.name).apply()
@@ -96,5 +106,7 @@ class RidePrefs(context: Context) {
         const val KEY_BOOT = "boot_id"
         const val KEY_SPOKEN = "spoken_alerts"
         const val KEY_HELMET = "helmet_button"
+        const val KEY_LOCATION = "location_sharing"
+        const val KEY_CRASH = "crash_detection"
     }
 }
