@@ -1,5 +1,6 @@
 package app.hopline.bridge
 
+import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import app.hopline.core.audio.TalkMode
@@ -33,6 +34,9 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
         when (call.method) {
             "capabilities" -> result.success(
                 TransportCapabilities.detect(context).toMap() + ("sdkInt" to Build.VERSION.SDK_INT),
+            )
+            "bluetoothEnabled" -> result.success(
+                context.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true,
             )
             "lastGroup" -> result.success(prefs.lastGroup?.toMap())
             "talkMode" -> result.success(prefs.talkMode.name)

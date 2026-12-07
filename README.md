@@ -29,6 +29,10 @@ flutter pub get
 flutter build apk            # release APK in build/app/outputs/flutter-apk/app-release.apk
 ```
 
+The release APK holds native code for three CPU types plus the ML Kit QR scanner (about 68 MB).
+For phones, `flutter build apk --split-per-abi` gives one APK per CPU type; most riders need
+`app-arm64-v8a-release.apk`.
+
 The first build needs internet once: CMake downloads libopus 1.6.1 from downloads.xiph.org and
 checks it against a pinned SHA-256 before building it. Later builds reuse `build/third_party`.
 
@@ -82,7 +86,7 @@ offers a button to open the app's settings.
 
 ## Phone setup (do this on every phone)
 
-1. Turn on **Bluetooth**, **Wi-Fi** (no network needed, just the radio) and, on Android 12L or
+1. Turn on **Bluetooth** (the app refuses to start a ride without it), **Wi-Fi** (no network needed, just the radio) and, on Android 12L or
    older, **Location**.
 2. Turn on **automatic date and time**. Phones whose clocks differ by more than 5 minutes ignore
    each other (anti-replay protection). The ride screen shows an amber warning when this happens.

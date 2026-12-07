@@ -28,9 +28,12 @@
   service when the screen is off unless the app is exempted. The service does not restart itself
   after being killed. Android 14+ does not allow a background restart of a microphone service.
 - **Tested hardware:** one Redmi Note 7S on Android 10, single phone only (service, audio
-  pipeline, Opus round trip, UI). Other Android versions were checked against the SDK's API
+  pipeline, Opus round trip, UI) and with Bluetooth off, so the radio path was not exercised. Other Android versions were checked against the SDK's API
   levels and permission rules but not run. Multi-phone behaviour has only been tested in the
   simulator.
+- **Android 12/12L: choose "Precise" location.** If a rider grants only approximate location, the
+  app still starts (Bluetooth discovery uses the Nearby devices permission there), but Nearby may
+  be unable to use Wi-Fi links. This was read from the permission rules, not tested.
 - **Android 17 target behaviour is not opted in** (targetSdk 36). Moving to targetSdk 37 will need
   the new local-network permission to be checked against Nearby's Wi-Fi paths.
 - **Release builds are signed with the debug key.**
@@ -52,6 +55,7 @@
 - **Voice from a new rider can be lost for up to 2 s** until their first heartbeat announces the
   key epoch.
 - **Sender-id collisions** (two phones picking the same random 16-bit id: about 1 in 11,000
-  rides for a group of 4, 1 in 1,500 for 10) are detected and the phone picks a new id, showing a short-lived duplicate rider.
+  rides for a group of 4, 1 in 1,500 for 10) are detected and the phone picks a new id, showing
+  a short-lived duplicate rider.
 - **Rider distance** shows the hop count of the first copy of a heartbeat to arrive, which is
   usually but not always the shortest path.

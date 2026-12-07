@@ -34,6 +34,10 @@ Future<bool> startRide(
       tell('Hopline needs Google Play services for its radio links.');
       return false;
     }
+    if (!await ref.read(hoplineChannelProvider).bluetoothEnabled()) {
+      tell('Turn on Bluetooth: riders find each other over Bluetooth.');
+      return false;
+    }
     final outcome = await RidePermissions(caps.sdkInt).request();
     switch (outcome) {
       case PermissionsGranted():

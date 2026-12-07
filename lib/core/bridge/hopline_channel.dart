@@ -27,6 +27,10 @@ class HoplineChannel {
     await _control.invokeMapMethod<Object?, Object?>('capabilities') ?? {},
   );
 
+  /// Whether Bluetooth is switched on; Nearby cannot find riders without it.
+  Future<bool> bluetoothEnabled() async =>
+      await _control.invokeMethod<bool>('bluetoothEnabled') ?? false;
+
   Future<SavedGroup?> lastGroup() async {
     final m = await _control.invokeMapMethod<Object?, Object?>('lastGroup');
     final secret = m?['secret'];
