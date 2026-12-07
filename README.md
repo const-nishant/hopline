@@ -36,8 +36,24 @@ For phones, `flutter build apk --split-per-abi` gives one APK per CPU type; most
 The first build needs internet once: CMake downloads libopus 1.6.1 from downloads.xiph.org and
 checks it against a pinned SHA-256 before building it. Later builds reuse `build/third_party`.
 
-The release APK is signed with the debug key so it installs for testing. Replace the signing config
-in `android/app/build.gradle.kts` before distributing it.
+### Signing
+
+Release builds are signed with the key named in `android/key.properties` (git-ignored):
+
+```properties
+storeFile=/absolute/path/to/hopline-release.jks
+storePassword=…
+keyPassword=…
+keyAlias=hopline
+```
+
+Without that file (a fresh clone) release builds fall back to the debug key, so they still build
+and install, but they cannot update a copy signed with the release key.
+
+The official key's certificate SHA-256 is
+`32:46:A0:BA:4C:B9:59:58:16:04:82:5C:00:71:C8:EE:C7:5D:FA:6C:D7:23:25:93:B8:79:F5:98:3E:37:23:48`;
+check an APK with `apksigner verify --print-certs <apk>`. **Back up the keystore and its password.**
+If either is lost, existing installs can only be replaced by uninstalling first.
 
 ### Tests
 

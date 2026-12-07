@@ -36,7 +36,8 @@
   be unable to use Wi-Fi links. This was read from the permission rules, not tested.
 - **Android 17 target behaviour is not opted in** (targetSdk 36). Moving to targetSdk 37 will need
   the new local-network permission to be checked against Nearby's Wi-Fi paths.
-- **Release builds are signed with the debug key.**
+- **Release signing key is a single file.** Losing the keystore or its password means riders must
+  uninstall and reinstall to get updates. Keep an offline backup.
 
 ## Security
 - **The QR code is the key.** Anyone who sees or photographs it can listen and talk for as long
