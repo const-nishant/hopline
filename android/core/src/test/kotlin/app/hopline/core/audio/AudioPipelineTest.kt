@@ -53,6 +53,38 @@ class VoiceGateTest {
     }
 
     @Test
+    fun `a smaller margin opens on quieter speech`() {
+        val quiet = tone(250.0)
+        val sensitive = VoiceGate(marginDb = VoiceGate.MIN_MARGIN_DB)
+        val strict = VoiceGate(marginDb = VoiceGate.MAX_MARGIN_DB)
+        repeat(200) {
+            sensitive.process(noise)
+            strict.process(noise)
+        }
+        assertTrue(sensitive.process(quiet))
+        assertFalse(strict.process(quiet))
+    }
+
+    @Test
+    fun `the margin is kept within its range`() {
+        val gate = VoiceGate()
+        gate.marginDb = 40.0
+        assertEquals(VoiceGate.MAX_MARGIN_DB, gate.marginDb)
+    }
+
+    @Test
+    fun `the gate listens only when a frame could be sent`() {
+        val gate = VoiceGate()
+        assertTrue(gate.listening)
+        gate.mode = TalkMode.PUSH_TO_TALK
+        assertFalse(gate.listening)
+        gate.pushToTalkHeld = true
+        assertTrue(gate.listening)
+        gate.muted = true
+        assertFalse(gate.listening)
+    }
+
+    @Test
     fun `mute overrides everything`() {
         val gate = VoiceGate()
         gate.muted = true
@@ -182,6 +214,29 @@ class PlayoutTest {
         assertEquals(123, mixed?.get(0)?.toInt())
         assertEquals(AudioFormat.PLAYBACK_FRAME_SAMPLES, mixed?.size, "a full 20 ms at the playback rate")
         assertEquals(listOf(1, 2, 3), p.activeTalkers())
+    }
+
+    @Test
+    fun `a muted rider is silent and leaves the slot for a fourth talker`() {
+        val p = Playout(FakeCodec())
+        p.setGain(1, 0f)
+        p.feed(1, 100, 0..9)
+        p.feed(2, 20, 0..9)
+        p.feed(3, 3, 0..9)
+        p.feed(4, 1000, 0..9)
+
+        assertEquals(1023, p.tick()?.get(0)?.toInt())
+        assertEquals(listOf(2, 3, 4), p.activeTalkers())
+    }
+
+    @Test
+    fun `a rider's volume scales their voice`() {
+        val p = Playout(FakeCodec())
+        p.setGain(1, 0.5f)
+        p.feed(1, 100, 0..9)
+        assertEquals(50, p.tick()?.get(0)?.toInt())
+        p.setGain(1, 1f)
+        assertEquals(1f, p.gain(1))
     }
 
     @Test

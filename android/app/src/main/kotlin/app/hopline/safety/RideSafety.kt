@@ -55,14 +55,18 @@ class RideSafety(
 
     val headingDeg: Int? get() = if (sharing) heading.headingDeg else null
 
+    /** Battery saver: slower GPS and compass while sharing. */
+    var saving = false
+        private set
+
     /** Returns false, changing nothing, if precise location has not been granted. */
     @SuppressLint("MissingPermission") // checked by hasPreciseLocation
     fun setSharing(enabled: Boolean): Boolean {
         if (enabled == sharing) return true
         if (enabled) {
             if (!hasPreciseLocation(context)) return false
-            location.start()
-            heading.start()
+            location.start(saving)
+            heading.start(saving)
         } else {
             location.stop()
             heading.stop()
@@ -70,6 +74,17 @@ class RideSafety(
         }
         sharing = enabled
         return true
+    }
+
+    /** Main thread. Restarts GPS and compass at the new pace if sharing. */
+    @SuppressLint("MissingPermission") // sharing only starts with precise location granted
+    fun setSaving(enabled: Boolean) {
+        if (enabled == saving) return
+        saving = enabled
+        if (sharing && hasPreciseLocation(context)) {
+            location.start(enabled)
+            heading.start(enabled)
+        }
     }
 
     /** Returns false if the phone has no accelerometer. */

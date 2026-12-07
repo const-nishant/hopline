@@ -37,8 +37,11 @@ class HeadingTracker(context: Context) : SensorEventListener {
             return ((deg % 360 + 360) % 360).toInt()
         }
 
-    fun start() {
-        rotation?.let { sensors.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+    /** Starts, or restarts at the new rate, about 15 compass readings a second, or 5 when [saving]. */
+    fun start(saving: Boolean) {
+        sensors.unregisterListener(this)
+        val rate = if (saving) SensorManager.SENSOR_DELAY_NORMAL else SensorManager.SENSOR_DELAY_UI
+        rotation?.let { sensors.registerListener(this, it, rate) }
     }
 
     fun stop() = sensors.unregisterListener(this)

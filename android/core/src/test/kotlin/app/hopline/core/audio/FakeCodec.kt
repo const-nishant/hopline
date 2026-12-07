@@ -7,7 +7,7 @@ package app.hopline.core.audio
 class FakeCodec : CodecFactory {
     var bitrate = AudioFormat.HIGH_BITRATE
 
-    override fun encoder(): VoiceEncoder = object : VoiceEncoder {
+    override fun encoder(inputRate: Int): VoiceEncoder = object : VoiceEncoder {
         override fun encode(pcm: ShortArray): ByteArray = packetOf(pcm[0].toInt())
 
         override fun setBitrate(bitsPerSecond: Int) {

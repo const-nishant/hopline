@@ -6,12 +6,14 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.os.HandlerCompat
 import app.hopline.core.transport.Backoff
+import app.hopline.core.transport.LinkQuality
 import app.hopline.core.transport.LinkState
 import app.hopline.core.transport.PeerId
 import app.hopline.core.transport.Transport
 import app.hopline.core.transport.TransportListener
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
+import com.google.android.gms.nearby.connection.BandwidthInfo
 import com.google.android.gms.nearby.connection.ConnectionInfo
 import com.google.android.gms.nearby.connection.ConnectionLifecycleCallback
 import com.google.android.gms.nearby.connection.ConnectionOptions
@@ -33,6 +35,8 @@ import java.util.Random
  * to matching tags. To avoid simultaneous requests, the side with the lower nonce requests at once
  * and the other only after [FALLBACK_REQUEST_MS]. Failed attempts retry with exponential backoff.
  * Once linked to at least one neighbour, advertising and discovery drop to low-power mode.
+ * Nearby's bandwidth ratings (it moves busy links from Bluetooth to Wi-Fi by itself) are passed on
+ * as [LinkQuality].
  *
  * Nearby calls back on the main thread, and all state here is confined to it. Listener events
  * are posted to [callbackHandler].
@@ -146,6 +150,12 @@ class NearbyTransport(
             publish()
             retryLater(endpointId)
         }
+
+        override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
+            val target = listener ?: return
+            val quality = qualityOf(info.quality)
+            callbackHandler.post { target.onLinkQuality(endpointId, quality) }
+        }
     }
 
     private val payloadCallback = object : PayloadCallback() {
@@ -211,6 +221,13 @@ class NearbyTransport(
         const val MAX_NEIGHBOURS = 4
         const val FALLBACK_REQUEST_MS = 3_000L
         val STRATEGY: Strategy = Strategy.P2P_CLUSTER
+
+        fun qualityOf(quality: Int): LinkQuality = when (quality) {
+            BandwidthInfo.Quality.LOW -> LinkQuality.LOW
+            BandwidthInfo.Quality.MEDIUM -> LinkQuality.MEDIUM
+            BandwidthInfo.Quality.HIGH -> LinkQuality.HIGH
+            else -> LinkQuality.UNKNOWN
+        }
 
         fun compareNonces(a: ByteArray, b: ByteArray): Int {
             for (i in a.indices) {

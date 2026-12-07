@@ -11,7 +11,7 @@ internal object OpusNative {
         System.loadLibrary("hopline_audio")
     }
 
-    external fun encoderCreate(bitrate: Int): Long
+    external fun encoderCreate(bitrate: Int, sampleRate: Int): Long
 
     external fun encode(handle: Long, pcm: ShortArray, out: ByteArray): Int
 
@@ -28,15 +28,18 @@ internal object OpusNative {
     external fun decoderDestroy(handle: Long)
 }
 
-/** Opus mono VoIP codec with in-band FEC: encodes 16 kHz, decodes to 48 kHz for playback. */
+/**
+ * Opus mono VoIP codec with in-band FEC: encodes wideband from 16 or 48 kHz capture, decodes to
+ * 48 kHz for playback.
+ */
 class OpusCodecFactory : CodecFactory {
-    override fun encoder(): VoiceEncoder = OpusVoiceEncoder()
+    override fun encoder(inputRate: Int): VoiceEncoder = OpusVoiceEncoder(inputRate)
 
     override fun decoder(): VoiceDecoder = OpusVoiceDecoder()
 }
 
-private class OpusVoiceEncoder : VoiceEncoder {
-    private var handle = OpusNative.encoderCreate(AudioFormat.HIGH_BITRATE)
+private class OpusVoiceEncoder(inputRate: Int) : VoiceEncoder {
+    private var handle = OpusNative.encoderCreate(AudioFormat.HIGH_BITRATE, inputRate)
     private val buffer = ByteArray(MAX_PACKET_BYTES)
 
     init {

@@ -14,6 +14,25 @@ enum TalkMode {
       values.firstWhere((m) => m.wire == value, orElse: () => voiceActivated);
 }
 
+/// How much a direct radio link can carry, as Nearby rates it. It mostly tells Bluetooth (slow)
+/// from Wi-Fi (fast); it is not signal strength.
+enum LinkSpeed {
+  slow('low'),
+  medium('medium'),
+  fast('high');
+
+  const LinkSpeed(this.wire);
+
+  final String wire;
+
+  static LinkSpeed? fromWire(Object? value) {
+    for (final s in values) {
+      if (s.wire == value) return s;
+    }
+    return null;
+  }
+}
+
 /// Another rider in the group, as this phone sees them.
 class Rider {
   const Rider({
@@ -29,6 +48,8 @@ class Rider {
     this.bearingDeg,
     this.locationAgeS,
     this.sos = false,
+    this.volume = 1,
+    this.link,
   });
 
   factory Rider.fromMap(Map<Object?, Object?> m) => Rider(
@@ -44,6 +65,8 @@ class Rider {
     bearingDeg: _intOrNull(m['bearingDeg']),
     locationAgeS: _intOrNull(m['locationAgeS']),
     sos: m['sos'] == true,
+    volume: m['volume'] is num ? (m['volume']! as num).toDouble() : 1,
+    link: LinkSpeed.fromWire(m['link']),
   );
 
   final int id;
@@ -72,6 +95,14 @@ class Rider {
 
   /// The rider has called for help.
   final bool sos;
+
+  /// This phone's playback volume for the rider: 0 is muted, 1 unchanged, up to 2.
+  final double volume;
+
+  /// For a direct neighbour, how much its link can carry, once Nearby has rated it.
+  final LinkSpeed? link;
+
+  bool get mutedHere => volume == 0;
 }
 
 /// The full state of the ride service.
@@ -100,7 +131,15 @@ class RideStatus {
     this.crashDetection = false,
     this.crashCountdown,
     this.helpCallActive = false,
+    this.voiceMarginDb = defaultVoiceMarginDb,
+    this.noiseReduction = false,
+    this.noiseReductionActive = false,
+    this.batterySaver = false,
   });
+
+  static const defaultVoiceMarginDb = 12;
+  static const minVoiceMarginDb = 6;
+  static const maxVoiceMarginDb = 18;
 
   factory RideStatus.fromMap(Map<Object?, Object?> m) {
     if (m['running'] != true) return idle;
@@ -126,6 +165,10 @@ class RideStatus {
       crashDetection: m['crashDetection'] == true,
       crashCountdown: _intOrNull(m['crashCountdown']),
       helpCallActive: m['helpCallActive'] == true,
+      voiceMarginDb: _intOrNull(m['voiceMarginDb']) ?? defaultVoiceMarginDb,
+      noiseReduction: m['noiseReduction'] == true,
+      noiseReductionActive: m['noiseReductionActive'] == true,
+      batterySaver: m['batterySaver'] == true,
       foreignVersion: m['foreignVersion'] is int
           ? m['foreignVersion'] as int
           : null,
@@ -191,6 +234,19 @@ class RideStatus {
 
   /// This rider's call for help has gone out and not been cancelled.
   final bool helpCallActive;
+
+  /// How far above background noise speech must be to open voice activation; lower is more
+  /// sensitive.
+  final int voiceMarginDb;
+
+  /// The rider asked for RNNoise noise reduction.
+  final bool noiseReduction;
+
+  /// Noise reduction is running; false while asked for means the phone could not record at 48 kHz.
+  final bool noiseReductionActive;
+
+  /// Lower bitrate, fewer link measurements and slower GPS and compass.
+  final bool batterySaver;
 
   /// A crash countdown or help call is running and can be cancelled with "I'm OK".
   bool get helpPending => crashCountdown != null || helpCallActive;
@@ -269,6 +325,60 @@ class ErrorEvent extends RideEvent {
   const ErrorEvent(this.message);
 
   final String message;
+}
+
+/// What the last ride amounted to, saved by the native side when it ended.
+class RideSummary {
+  const RideSummary({
+    required this.startedAt,
+    required this.duration,
+    required this.riders,
+    required this.mostRidersAtOnce,
+    required this.talkS,
+    required this.heardS,
+    required this.relayed,
+    this.audioQualityPct,
+    this.batteryUsedPct,
+  });
+
+  factory RideSummary.fromMap(Map<Object?, Object?> m) {
+    final riders = m['riders'];
+    return RideSummary(
+      startedAt: DateTime.fromMillisecondsSinceEpoch(_int(m['startedAtMs'])),
+      duration: Duration(seconds: _int(m['durationS'])),
+      riders: riders is List ? riders.whereType<String>().toList() : const [],
+      mostRidersAtOnce: _int(m['mostRidersAtOnce']),
+      talkS: _int(m['talkS']),
+      heardS: _int(m['heardS']),
+      relayed: _int(m['relayed']),
+      audioQualityPct: _intOrNull(m['audioQualityPct']),
+      batteryUsedPct: _intOrNull(m['batteryUsedPct']),
+    );
+  }
+
+  final DateTime startedAt;
+  final Duration duration;
+
+  /// Everyone heard during the ride, by name.
+  final List<String> riders;
+
+  /// The most other riders in range at the same moment.
+  final int mostRidersAtOnce;
+
+  /// Seconds this rider talked.
+  final int talkS;
+
+  /// Seconds of other riders' voices played.
+  final int heardS;
+
+  /// Packets this phone relayed for others.
+  final int relayed;
+
+  /// Share of received voice that played cleanly; null if nothing was heard.
+  final int? audioQualityPct;
+
+  /// Battery percentage points used; null if unknown or the phone was charging.
+  final int? batteryUsedPct;
 }
 
 /// Radio features detected on this phone.

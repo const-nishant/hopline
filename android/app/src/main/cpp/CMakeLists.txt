@@ -38,6 +38,48 @@ set(OPUS_OSCE OFF CACHE BOOL "" FORCE)
 set(OPUS_DEEP_PLC OFF CACHE BOOL "" FORCE)
 add_subdirectory("${OPUS_SOURCE}" "${CMAKE_CURRENT_BINARY_DIR}/opus" EXCLUDE_FROM_ALL)
 
-add_library(hopline_audio SHARED opus_jni.c)
-target_link_libraries(hopline_audio PRIVATE opus)
+# RNNoise (noise reduction) from its GitHub release. Xiph publishes no checksum for it, so the
+# SHA-256 below was taken from the first download (trust on first use) and pins that tarball.
+# The tarball ships its trained model as C source (src/rnnoise_data.c); nothing else is fetched.
+set(RNNOISE_VERSION 0.2)
+set(RNNOISE_SHA256 90fce4b00b9ff24c08dbfe31b82ffd43bae383d85c5535676d28b0a2b11c0d37)
+set(RNNOISE_URL "https://github.com/xiph/rnnoise/releases/download/v${RNNOISE_VERSION}/rnnoise-${RNNOISE_VERSION}.tar.gz")
+set(RNNOISE_TARBALL "${OPUS_CACHE}/rnnoise-${RNNOISE_VERSION}.tar.gz")
+set(RNNOISE_SOURCE "${OPUS_CACHE}/rnnoise-${RNNOISE_VERSION}")
+
+file(LOCK "${OPUS_CACHE}/rnnoise.lock" GUARD FILE TIMEOUT 600)
+if(NOT EXISTS "${RNNOISE_SOURCE}/src/denoise.c")
+    file(DOWNLOAD "${RNNOISE_URL}" "${RNNOISE_TARBALL}"
+        EXPECTED_HASH SHA256=${RNNOISE_SHA256}
+        TLS_VERIFY ON
+        STATUS RNNOISE_DOWNLOAD_STATUS)
+    list(GET RNNOISE_DOWNLOAD_STATUS 0 RNNOISE_DOWNLOAD_CODE)
+    if(NOT RNNOISE_DOWNLOAD_CODE EQUAL 0)
+        message(FATAL_ERROR "Downloading ${RNNOISE_URL} failed: ${RNNOISE_DOWNLOAD_STATUS}")
+    endif()
+    file(ARCHIVE_EXTRACT INPUT "${RNNOISE_TARBALL}" DESTINATION "${OPUS_CACHE}")
+endif()
+file(LOCK "${OPUS_CACHE}/rnnoise.lock" RELEASE)
+
+# The library sources from RNNoise's Makefile.am, without the x86 run-time CPU detection (which
+# needs per-file SIMD flags): arm64 uses its NEON path, other ABIs the portable C path.
+add_library(rnnoise STATIC
+    "${RNNOISE_SOURCE}/src/denoise.c"
+    "${RNNOISE_SOURCE}/src/rnn.c"
+    "${RNNOISE_SOURCE}/src/pitch.c"
+    "${RNNOISE_SOURCE}/src/kiss_fft.c"
+    "${RNNOISE_SOURCE}/src/celt_lpc.c"
+    "${RNNOISE_SOURCE}/src/nnet.c"
+    "${RNNOISE_SOURCE}/src/nnet_default.c"
+    "${RNNOISE_SOURCE}/src/parse_lpcnet_weights.c"
+    "${RNNOISE_SOURCE}/src/rnnoise_data.c"
+    "${RNNOISE_SOURCE}/src/rnnoise_tables.c")
+# rnnoise_compat supplies os_support.h, which the 0.2 release includes but does not ship.
+target_include_directories(rnnoise
+    PUBLIC "${RNNOISE_SOURCE}/include"
+    PRIVATE "${RNNOISE_SOURCE}/src" "${CMAKE_CURRENT_LIST_DIR}/rnnoise_compat")
+target_compile_options(rnnoise PRIVATE -O3 -w)
+
+add_library(hopline_audio SHARED opus_jni.c denoise_jni.c)
+target_link_libraries(hopline_audio PRIVATE opus rnnoise m)
 target_compile_options(hopline_audio PRIVATE -Wall -Wextra -Werror)

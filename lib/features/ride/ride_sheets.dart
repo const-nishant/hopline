@@ -182,11 +182,42 @@ class _RideSettingsSheet extends ConsumerWidget {
               value: status.crashDetection,
               onChanged: (on) => unawaited(_setCrash(context, ref, on)),
             ),
+            _SensitivitySlider(
+              marginDb: status.voiceMarginDb,
+              onChanged: (margin) =>
+                  unawaited(channel.setVoiceSensitivity(margin)),
+            ),
+            SwitchListTile(
+              title: const Text('Noise reduction'),
+              subtitle: Text(_noiseHint(status)),
+              value: status.noiseReduction,
+              onChanged: (on) =>
+                  unawaited(channel.setNoiseReduction(enabled: on)),
+            ),
+            SwitchListTile(
+              title: const Text('Battery saver'),
+              subtitle: const Text(
+                'For long rides: voice at 8 kbps (a little less clear), fewer link checks, and '
+                'GPS every 10 s instead of 2 s. Other riders still see you as normal.',
+              ),
+              value: status.batterySaver,
+              onChanged: (on) =>
+                  unawaited(channel.setBatterySaver(enabled: on)),
+            ),
             const SizedBox(height: 8),
           ],
         ),
       ),
     );
+  }
+
+  static String _noiseHint(RideStatus status) {
+    if (status.noiseReduction && !status.noiseReductionActive) {
+      return 'This phone cannot record at 48 kHz, so noise reduction is off.';
+    }
+    return 'Removes wind and engine drone from your voice before sending it (RNNoise). Costs '
+        'battery while your mic is live: about a third of one small processor core on a '
+        'Redmi Note 7S.';
   }
 
   static String _locationHint(RideStatus status) {
@@ -236,5 +267,141 @@ class _RideSettingsSheet extends ConsumerWidget {
         const SnackBar(content: Text('This phone has no motion sensor.')),
       );
     }
+  }
+}
+
+/// Voice-activation sensitivity. Sends the new margin when the rider lets go, so a drag does not
+/// flood the service; right is more sensitive (a smaller margin above background noise).
+class _SensitivitySlider extends StatefulWidget {
+  const _SensitivitySlider({required this.marginDb, required this.onChanged});
+
+  final int marginDb;
+  final ValueChanged<int> onChanged;
+
+  @override
+  State<_SensitivitySlider> createState() => _SensitivitySliderState();
+}
+
+class _SensitivitySliderState extends State<_SensitivitySlider> {
+  double? _dragging;
+
+  static const _min = RideStatus.minVoiceMarginDb;
+  static const _max = RideStatus.maxVoiceMarginDb;
+
+  double _sensitivityOf(int margin) => (_max + _min - margin).toDouble();
+
+  @override
+  Widget build(BuildContext context) {
+    final value = _dragging ?? _sensitivityOf(widget.marginDb);
+    return ListTile(
+      title: const Text('Voice sensitivity'),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Voice mode only. Slide right if quiet speech is cut off, left if wind opens the mic.',
+          ),
+          Slider(
+            value: value,
+            min: _min.toDouble(),
+            max: _max.toDouble(),
+            divisions: (_max - _min) ~/ 2,
+            label: value == _sensitivityOf(RideStatus.defaultVoiceMarginDb)
+                ? 'Normal'
+                : (value > _sensitivityOf(RideStatus.defaultVoiceMarginDb)
+                      ? 'More sensitive'
+                      : 'Less sensitive'),
+            semanticFormatterCallback: (v) =>
+                'Sensitivity ${(v - _min).round() ~/ 2 + 1} of ${(_max - _min) ~/ 2 + 1}',
+            onChanged: (v) => setState(() => _dragging = v),
+            onChangeEnd: (v) {
+              widget.onChanged(_max + _min - v.round());
+              setState(() => _dragging = null);
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens one rider's volume and mute controls, for this ride only.
+Future<void> showRiderSheet(BuildContext context, Rider rider) =>
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => _RiderSheet(riderId: rider.id),
+    );
+
+class _RiderSheet extends ConsumerStatefulWidget {
+  const _RiderSheet({required this.riderId});
+
+  final int riderId;
+
+  @override
+  ConsumerState<_RiderSheet> createState() => _RiderSheetState();
+}
+
+class _RiderSheetState extends ConsumerState<_RiderSheet> {
+  double? _dragging;
+
+  @override
+  Widget build(BuildContext context) {
+    final rider = ref.watch(
+      rideStatusProvider.select(
+        (s) => s.riders.where((r) => r.id == widget.riderId).firstOrNull,
+      ),
+    );
+    if (rider == null) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Text('This rider has left the group.'),
+      );
+    }
+    final channel = ref.read(hoplineChannelProvider);
+    final volume = _dragging ?? rider.volume;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              rider.name.isEmpty ? 'Rider ${rider.id}' : rider.name,
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Only changes what you hear, for this ride.',
+              style: TextStyle(color: AppTheme.muted),
+            ),
+            Slider(
+              value: volume,
+              max: 2,
+              divisions: 8,
+              label: '${(volume * 100).round()}%',
+              semanticFormatterCallback: (v) =>
+                  'Volume ${(v * 100).round()} percent',
+              onChanged: (v) => setState(() => _dragging = v),
+              onChangeEnd: (v) {
+                unawaited(channel.setRiderVolume(rider.id, v));
+                setState(() => _dragging = null);
+              },
+            ),
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(56),
+              ),
+              onPressed: () => unawaited(
+                channel.setRiderVolume(rider.id, rider.mutedHere ? 1 : 0),
+              ),
+              icon: Icon(rider.mutedHere ? Icons.volume_up : Icons.volume_off),
+              label: Text(rider.mutedHere ? 'Unmute' : 'Mute for me'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

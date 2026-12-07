@@ -177,6 +177,7 @@ class _RiderList extends StatelessWidget {
         key: ValueKey(riders[i].id),
         rider: riders[i],
         heading: heading,
+        onTap: () => unawaited(showRiderSheet(context, riders[i])),
       ),
     );
   }

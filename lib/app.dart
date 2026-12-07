@@ -43,6 +43,9 @@ class RootScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     });
+    ref.listen(rideStatusProvider.select((s) => s.running), (was, running) {
+      if (was == true && !running) ref.invalidate(lastRideSummaryProvider);
+    });
     final running = ref.watch(rideStatusProvider.select((s) => s.running));
     return running ? const RideScreen() : const HomeScreen();
   }

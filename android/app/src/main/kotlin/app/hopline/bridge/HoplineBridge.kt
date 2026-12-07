@@ -4,6 +4,8 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import app.hopline.core.audio.TalkMode
+import app.hopline.core.audio.VoiceGate
+import app.hopline.core.session.RideSummary
 import app.hopline.core.session.GroupSignal
 import app.hopline.nearby.TransportCapabilities
 import app.hopline.safety.RideSafety
@@ -83,6 +85,32 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
                 HoplineService.controller?.imOk()
                 result.success(null)
             }
+            "setVoiceSensitivity" -> {
+                val margin = (call.argument<Int>("marginDb") ?: VoiceGate.DEFAULT_MARGIN_DB.toInt())
+                    .coerceIn(VoiceGate.MIN_MARGIN_DB.toInt(), VoiceGate.MAX_MARGIN_DB.toInt())
+                prefs.voiceMarginDb = margin
+                HoplineService.controller?.setVoiceSensitivity(margin)
+                result.success(null)
+            }
+            "setNoiseReduction" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                prefs.noiseReduction = enabled
+                HoplineService.controller?.setNoiseReduction(enabled)
+                result.success(null)
+            }
+            "setBatterySaver" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                prefs.batterySaver = enabled
+                HoplineService.controller?.setBatterySaver(enabled)
+                result.success(null)
+            }
+            "setRiderVolume" -> {
+                val rider = call.argument<Int>("rider") ?: return result.error("bad_rider", "rider missing", null)
+                val volume = call.argument<Double>("volume") ?: 1.0
+                HoplineService.controller?.setRiderVolume(rider, volume.toFloat())
+                result.success(null)
+            }
+            "lastRideSummary" -> result.success(prefs.lastRideSummary?.let(::summaryMap))
             "setMuted" -> {
                 HoplineService.controller?.setMuted(call.argument<Boolean>("muted") == true)
                 result.success(null)
@@ -138,6 +166,18 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
         HoplineService.controller?.setMode(mode)
         result.success(null)
     }
+
+    private fun summaryMap(s: RideSummary): Map<String, Any?> = mapOf(
+        "startedAtMs" to s.startedAtMs,
+        "durationS" to s.durationS,
+        "riders" to s.riders,
+        "mostRidersAtOnce" to s.mostRidersAtOnce,
+        "talkS" to s.talkS,
+        "heardS" to s.heardS,
+        "audioQualityPct" to s.audioQualityPct,
+        "batteryUsedPct" to s.batteryUsedPct,
+        "relayed" to s.relayed,
+    )
 
     private companion object {
         const val CONTROL_CHANNEL = "app.hopline/control"

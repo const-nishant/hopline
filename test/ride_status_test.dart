@@ -26,6 +26,10 @@ void main() {
       'crashDetection': true,
       'crashCountdown': 12,
       'helpCallActive': false,
+      'voiceMarginDb': 8,
+      'noiseReduction': true,
+      'noiseReductionActive': false,
+      'batterySaver': true,
       'riders': [
         {
           'id': 7,
@@ -40,6 +44,8 @@ void main() {
           'bearingDeg': 45,
           'locationAgeS': 3,
           'sos': true,
+          'volume': 0.5,
+          'link': 'high',
         },
         {
           'id': 9,
@@ -69,6 +75,13 @@ void main() {
     expect(status.helpPending, isTrue);
     expect(status.ridersNeedingHelp.single.distanceM, 340);
     expect(status.riders.last.distanceM, isNull);
+    expect(status.voiceMarginDb, 8);
+    expect(status.noiseReduction && !status.noiseReductionActive, isTrue);
+    expect(status.batterySaver, isTrue);
+    expect(status.riders.first.volume, 0.5);
+    expect(status.riders.first.link, LinkSpeed.fast);
+    expect(status.riders.last.volume, 1);
+    expect(status.riders.last.link, isNull);
   });
 
   test('a stopped service parses as idle', () {

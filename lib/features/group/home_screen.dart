@@ -10,6 +10,7 @@ import '../ride/ride_providers.dart';
 import '../ride/start_ride.dart';
 import 'create_group_screen.dart';
 import 'join_group_screen.dart';
+import 'last_ride_card.dart';
 
 /// Start screen: rider name, then create a group, join one by QR, or rejoin the last one.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -37,7 +38,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _name.text = last.riderName;
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('Hopline')),
+      appBar: AppBar(
+        title: const Text('Hopline'),
+        actions: [
+          IconButton(
+            tooltip: 'Licences',
+            onPressed: () =>
+                showLicensePage(context: context, applicationName: 'Hopline'),
+            icon: const Icon(Icons.info_outline),
+          ),
+        ],
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -68,6 +79,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onForget: _forget,
               ),
             ],
+            const SizedBox(height: 16),
+            const LastRideCard(),
             const SizedBox(height: 32),
             const _CapabilityNote(),
           ],

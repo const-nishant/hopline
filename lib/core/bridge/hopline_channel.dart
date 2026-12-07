@@ -97,6 +97,33 @@ class HoplineChannel {
   /// Cancels a crash countdown or a help call.
   Future<void> imOk() => _control.invokeMethod<void>('imOk');
 
+  /// [marginDb] above background noise opens voice activation; lower is more sensitive.
+  Future<void> setVoiceSensitivity(int marginDb) => _control.invokeMethod<void>(
+    'setVoiceSensitivity',
+    {'marginDb': marginDb},
+  );
+
+  Future<void> setNoiseReduction({required bool enabled}) =>
+      _control.invokeMethod<void>('setNoiseReduction', {'enabled': enabled});
+
+  Future<void> setBatterySaver({required bool enabled}) =>
+      _control.invokeMethod<void>('setBatterySaver', {'enabled': enabled});
+
+  /// This phone's playback volume for one rider for this ride: 0 mutes, 1 is normal, up to 2.
+  Future<void> setRiderVolume(int riderId, double volume) =>
+      _control.invokeMethod<void>('setRiderVolume', {
+        'rider': riderId,
+        'volume': volume,
+      });
+
+  /// The summary of the last finished ride, if any.
+  Future<RideSummary?> lastRideSummary() async {
+    final m = await _control.invokeMapMethod<Object?, Object?>(
+      'lastRideSummary',
+    );
+    return m == null ? null : RideSummary.fromMap(m);
+  }
+
   Future<void> setMuted({required bool muted}) =>
       _control.invokeMethod<void>('setMuted', {'muted': muted});
 }

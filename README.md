@@ -16,6 +16,9 @@ of the group can hear the leader through the phones in between. No internet, no 
 - Help calls: *Hold to call riders for help*, or an opt-in crash alert. Both reach **only Hopline
   riders within radio range** (directly or through relays); Hopline never calls emergency
   services. See the crash alert limits in LIMITS.md.
+- Per-rider volume and mute (tap a rider), a voice-activation sensitivity slider, optional
+  RNNoise noise reduction, a battery saver, a link-speed hint for direct links, and a summary of
+  the last ride on the home screen.
 - Mute from the notification or a Quick Settings tile (**Hopline mic**); in push-to-talk mode the
   notification has a Talk button. The headset play/pause button can talk or mute (experimental,
   off by default, in the ride settings).
@@ -44,7 +47,10 @@ For phones, `flutter build apk --split-per-abi` gives one APK per CPU type; most
 `app-arm64-v8a-release.apk`.
 
 The first build needs internet once: CMake downloads libopus 1.6.1 from downloads.xiph.org and
-checks it against a pinned SHA-256 before building it. Later builds reuse `build/third_party`.
+RNNoise 0.2 from its GitHub release, checks each against a pinned SHA-256 and builds them. The
+RNNoise hash was taken from the first download, because Xiph publishes none for it (see
+LIMITS.md). Later builds reuse `build/third_party`. Both libraries are BSD licensed; their notices
+are in `assets/licenses/` and on the app's licence page (ⓘ on the home screen).
 
 ### Signing
 
@@ -71,7 +77,7 @@ If either is lost, existing installs can only be replaced by uninstalling first.
 flutter analyze && flutter test                      # Dart: invite codec, status parsing, permissions, ride screen
 cd android
 JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:test   # packet codec, crypto, dedup, hop limits, mesh on simulated networks
-./gradlew :app:connectedDebugAndroidTest              # Opus round trip on a connected phone
+./gradlew :app:connectedDebugAndroidTest              # Opus round trip, RNNoise speed, 48 kHz capture on a connected phone
 ```
 
 Debug builds install as `app.hopline.debug`, beside the release app, so device tests never
@@ -183,6 +189,19 @@ Use phones A, B and C. Run the phone setup above on all three. Record the Androi
 - [ ] Turn on *Helmet button* on B, then press the headset's play/pause (or call) button: B mutes in
       voice mode (falling tone) and unmutes (rising tone), or talks in push-to-talk mode. Note the
       headset model either way. Start a music app afterwards: it takes the button back.
+
+**Audio controls and battery**
+- [ ] On B, tap A in the rider list: lower A's volume, then *Mute for me*. B no longer hears A, the
+      tile says "muted for you", and a third talker C is still heard. A hears nothing different.
+- [ ] Voice mode outdoors, at riding speed if possible: set *Voice sensitivity* so speech opens the
+      mic but wind does not; note the setting and whether it held.
+- [ ] Turn on *Noise reduction* on A with the engine running or in wind. B compares A's voice with
+      it off and on. Repeat with a Bluetooth headset on A; if the settings say the phone cannot
+      record at 48 kHz, note the phone and headset.
+- [ ] One hour with *Battery saver* on A and off on B, otherwise the same: compare
+      `drain_pct_per_hour` in the battery logs.
+- [ ] After leaving a ride, the home screen shows *Last ride* with the riders heard; check it
+      against the ride.
 
 **Location and help (outdoors)**
 - [ ] Turn on *Share my location* on A and B (ride settings) and allow precise location. Once both

@@ -14,6 +14,9 @@
 - **At most 3 talkers are mixed** at once; a fourth waits until one stops.
 - **No RSSI.** Nearby does not expose signal strength, so the signal bars show how many recent
   heartbeats arrived, and the round-trip time is shown only for direct links.
+- **"Fast/medium/slow link" is Nearby's bandwidth rating**, not signal strength. It mostly says
+  whether a direct link runs over Wi-Fi (fast) or Bluetooth (slow), and only appears once Nearby
+  has rated the link; many links are never rated.
 
 ## Audio
 - **Bluetooth headsets use SCO/LE audio voice profiles** (8–16 kHz). Some helmet units run their
@@ -22,6 +25,28 @@
 - **Playback runs at 48 kHz, capture at 16 kHz.** Decoding straight to the speaker's native rate
   lets Android use its low-latency output path (confirmed on the Redmi Note 7S). The voice itself
   is still 16 kHz wideband, so it does not sound any brighter.
+- **Noise reduction (RNNoise) costs CPU and is off by default.** It needs 48 kHz capture. On the
+  Redmi Note 7S the capture thread went from about 9% to about 35% of one small CPU core while the
+  mic was live (it is skipped while muted or while push-to-talk is not held). It has been tested
+  with the phone's own microphone only: with a Bluetooth headset the audio reaches it as 8–16 kHz
+  call audio, and whether that capture opens at 48 kHz on every phone is untested (if it does not,
+  Hopline falls back to 16 kHz without noise reduction and says so in the settings). Its effect on
+  real wind noise has not been measured on a ride.
+- **RNNoise is pinned by trust on first use.** Xiph publishes no checksum for the RNNoise 0.2
+  tarball, so the SHA-256 in the build was taken from the first download. The 0.2 release also
+  omits a header (`os_support.h`) its ARM code needs; Hopline supplies a two-macro stand-in that
+  matches the later upstream fix.
+- **Voice sensitivity is one setting for all conditions.** The slider moves how far above the
+  learned background noise speech must be (6–18 dB). Too sensitive and wind opens the mic; too
+  strict and quiet speech is clipped. Push-to-talk avoids both.
+- **Per-rider volume lasts for one ride**, and resets if that rider's phone has to pick a new
+  rider id (a rare id clash). It changes only what you hear.
+- **Battery saver** forces 8 kbps voice, measures neighbour round trips every 10 s instead of 2 s,
+  and slows GPS to every 10 s and the compass to about 5 readings a second. Heartbeats keep their
+  2 s pace so other riders' signal bars and lost alerts are unaffected. How much battery it saves
+  has not been measured.
+- **The ride summary is local.** It counts what this phone heard and sent; audio quality is the
+  share of received frames that played without being concealed or dropped.
 - **Spoken alerts use the phone's text-to-speech engine** with an English voice. Phones without an
   engine or an English voice chime instead. Alerts can overlap a rider who is talking.
 - **Music ducking depends on the other app.** Hopline asks Android for transient "may duck" focus

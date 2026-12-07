@@ -4,7 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.util.Base64
 import app.hopline.core.audio.TalkMode
+import app.hopline.core.audio.VoiceGate
 import app.hopline.core.crypto.GroupKeys
+import app.hopline.core.session.RideSummary
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import java.util.Random
 
 /** Everything needed to join a group: the shared secret from the QR code plus display names. */
@@ -83,6 +88,26 @@ class RidePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_CRASH, false)
         set(value) = prefs.edit().putBoolean(KEY_CRASH, value).apply()
 
+    /** Voice-activation margin in dB: lower is more sensitive. */
+    var voiceMarginDb: Int
+        get() = prefs.getInt(KEY_MARGIN, VoiceGate.DEFAULT_MARGIN_DB.toInt())
+        set(value) = prefs.edit().putInt(KEY_MARGIN, value).apply()
+
+    /** Clean wind and engine noise from the microphone with RNNoise. */
+    var noiseReduction: Boolean
+        get() = prefs.getBoolean(KEY_NOISE, false)
+        set(value) = prefs.edit().putBoolean(KEY_NOISE, value).apply()
+
+    /** Lower bitrate, fewer link measurements and slower GPS and compass, for long rides. */
+    var batterySaver: Boolean
+        get() = prefs.getBoolean(KEY_SAVER, false)
+        set(value) = prefs.edit().putBoolean(KEY_SAVER, value).apply()
+
+    /** What the last ride amounted to; written as the ride ends. */
+    var lastRideSummary: RideSummary?
+        get() = prefs.getString(KEY_SUMMARY, null)?.let(::parseSummary)
+        set(value) = prefs.edit().putString(KEY_SUMMARY, value?.let(::encodeSummary)).apply()
+
     var talkMode: TalkMode
         get() = TalkMode.entries.firstOrNull { it.name == prefs.getString(KEY_MODE, null) } ?: TalkMode.VOICE_ACTIVATED
         set(value) = prefs.edit().putString(KEY_MODE, value.name).apply()
@@ -108,5 +133,40 @@ class RidePrefs(context: Context) {
         const val KEY_HELMET = "helmet_button"
         const val KEY_LOCATION = "location_sharing"
         const val KEY_CRASH = "crash_detection"
+        const val KEY_MARGIN = "voice_margin_db"
+        const val KEY_NOISE = "noise_reduction"
+        const val KEY_SAVER = "battery_saver"
+        const val KEY_SUMMARY = "last_ride_summary"
+
+        fun encodeSummary(s: RideSummary): String = JSONObject()
+            .put("startedAtMs", s.startedAtMs)
+            .put("durationS", s.durationS)
+            .put("riders", JSONArray(s.riders))
+            .put("mostRidersAtOnce", s.mostRidersAtOnce)
+            .put("talkS", s.talkS)
+            .put("heardS", s.heardS)
+            .put("audioQualityPct", s.audioQualityPct ?: JSONObject.NULL)
+            .put("batteryUsedPct", s.batteryUsedPct ?: JSONObject.NULL)
+            .put("relayed", s.relayed)
+            .toString()
+
+        /** Null for a summary this version cannot read; it is only informational. */
+        fun parseSummary(json: String): RideSummary? = try {
+            val o = JSONObject(json)
+            val riders = o.getJSONArray("riders")
+            RideSummary(
+                startedAtMs = o.getLong("startedAtMs"),
+                durationS = o.getLong("durationS"),
+                riders = List(riders.length()) { riders.getString(it) },
+                mostRidersAtOnce = o.getInt("mostRidersAtOnce"),
+                talkS = o.getInt("talkS"),
+                heardS = o.getInt("heardS"),
+                audioQualityPct = if (o.isNull("audioQualityPct")) null else o.getInt("audioQualityPct"),
+                batteryUsedPct = if (o.isNull("batteryUsedPct")) null else o.getInt("batteryUsedPct"),
+                relayed = o.getLong("relayed"),
+            )
+        } catch (_: JSONException) {
+            null
+        }
     }
 }

@@ -10,8 +10,8 @@ import android.os.Looper
 import androidx.annotation.RequiresPermission
 
 /**
- * GPS fixes every 2 s from the platform location manager (no Google location service needed).
- * [onFix] and [onAvailability] run on the main thread.
+ * GPS fixes every 2 s (10 s in battery saver) from the platform location manager, with no Google
+ * location service needed. [onFix] and [onAvailability] run on the main thread.
  */
 class LocationTracker(
     context: Context,
@@ -32,15 +32,19 @@ class LocationTracker(
         override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     }
 
+    /** Starts, or restarts at the new pace, fixes every 2 s, or every 10 s when [saving]. */
     @RequiresPermission(Manifest.permission.ACCESS_FINE_LOCATION)
-    fun start() {
+    fun start(saving: Boolean) {
+        manager.removeUpdates(listener)
         onAvailability(manager.isProviderEnabled(LocationManager.GPS_PROVIDER))
-        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, INTERVAL_MS, 0f, listener, Looper.getMainLooper())
+        val interval = if (saving) SAVER_INTERVAL_MS else INTERVAL_MS
+        manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, listener, Looper.getMainLooper())
     }
 
     fun stop() = manager.removeUpdates(listener)
 
     private companion object {
         const val INTERVAL_MS = 2_000L
+        const val SAVER_INTERVAL_MS = 10_000L
     }
 }

@@ -29,6 +29,11 @@ final capabilitiesProvider = FutureProvider<Capabilities>(
   (ref) => ref.watch(hoplineChannelProvider).capabilities(),
 );
 
+/// The summary of the last finished ride; refreshed when a ride ends.
+final lastRideSummaryProvider = FutureProvider<RideSummary?>(
+  (ref) => ref.watch(hoplineChannelProvider).lastRideSummary(),
+);
+
 /// The last group, for one-tap rejoin; refreshed after each ride starts or is forgotten.
 final lastGroupProvider = FutureProvider<SavedGroup?>(
   (ref) => ref.watch(hoplineChannelProvider).lastGroup(),

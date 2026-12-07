@@ -21,8 +21,10 @@ import android.media.AudioFormat as AndroidAudioFormat
 /**
  * Microphone and speaker threads.
  *
- * Capture: AudioRecord (VOICE_COMMUNICATION, 16 kHz mono) → [VoiceGate] → Opus → [onFrame].
- * Nothing is encoded or sent while the gate is closed.
+ * Capture: AudioRecord (VOICE_COMMUNICATION, mono) → optional [NoiseReducer] → [VoiceGate] → Opus
+ * → [onFrame]. Nothing is encoded or sent while the gate is closed. Capture runs at 16 kHz, or at
+ * 48 kHz with noise reduction; if the phone refuses 48 kHz, it falls back to 16 kHz without it.
+ * Changing [noiseReduction] reopens the microphone at the right rate.
  * Playout: every 20 ms, [Playout.tick] → AudioTrack (voice communication, low latency). The track
  * is paused after one second of silence so the audio path can sleep.
  */
@@ -39,6 +41,13 @@ class AudioEngine(
     @Volatile var transmitting: Boolean = false
         private set
 
+    /** Whether the rider wants noise reduction; takes effect within one frame. */
+    @Volatile var noiseReduction: Boolean = false
+
+    /** Whether noise reduction is actually running (false if the phone could not do it). */
+    @Volatile var noiseReductionActive: Boolean = false
+        private set
+
     /** Output buffer length in milliseconds, for latency logging. */
     @Volatile var outputBufferMs: Int = 0
         private set
@@ -51,8 +60,7 @@ class AudioEngine(
     fun start() {
         check(!running) { "already started" }
         running = true
-        val record = openRecord()
-        captureThread = audioThread("hopline-capture") { captureLoop(record) }
+        captureThread = audioThread("hopline-capture") { captureUntilStopped() }
         playoutThread = audioThread("hopline-playout") { playoutLoop(openTrack()) }
     }
 
@@ -74,20 +82,57 @@ class AudioEngine(
         }
     }, name).also { it.start() }
 
+    /** An open microphone at [rate] Hz, with RNNoise when [reducer] is set. */
+    private class Capture(val record: AudioRecord, val rate: Int, val reducer: NoiseReducer?) : AutoCloseable {
+        override fun close() {
+            record.release()
+            reducer?.close()
+        }
+    }
+
+    /** Captures until stopped, reopening the microphone whenever [noiseReduction] changes. */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
-    private fun openRecord(): AudioRecord {
+    private fun captureUntilStopped() {
+        while (running) {
+            val wanted = noiseReduction
+            openCapture(wanted).use { capture ->
+                noiseReductionActive = capture.reducer != null
+                captureLoop(capture) { running && noiseReduction == wanted }
+            }
+        }
+        noiseReductionActive = false
+    }
+
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    private fun openCapture(denoise: Boolean): Capture {
+        if (denoise) {
+            val record = openRecord(AudioFormat.NOISE_REDUCTION_RATE)
+            val reducer = record?.let { NoiseReducer.create() }
+            if (record != null && reducer != null) return Capture(record, AudioFormat.NOISE_REDUCTION_RATE, reducer)
+            record?.release()
+            Log.w(TAG, "noise reduction unavailable, capturing at ${AudioFormat.SAMPLE_RATE} Hz")
+        }
+        val record = checkNotNull(openRecord(AudioFormat.SAMPLE_RATE)) { "AudioRecord failed to initialise" }
+        return Capture(record, AudioFormat.SAMPLE_RATE, reducer = null)
+    }
+
+    /** A voice-communication recorder at [rate] Hz, or null if the phone refuses that rate. */
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    private fun openRecord(rate: Int): AudioRecord? {
         val minBytes = AudioRecord.getMinBufferSize(
-            AudioFormat.SAMPLE_RATE, AndroidAudioFormat.CHANNEL_IN_MONO, AndroidAudioFormat.ENCODING_PCM_16BIT,
+            rate, AndroidAudioFormat.CHANNEL_IN_MONO, AndroidAudioFormat.ENCODING_PCM_16BIT,
         )
+        if (minBytes <= 0) return null
         val record = AudioRecord(
             MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-            AudioFormat.SAMPLE_RATE,
+            rate,
             AndroidAudioFormat.CHANNEL_IN_MONO,
             AndroidAudioFormat.ENCODING_PCM_16BIT,
-            maxOf(minBytes, FRAME_BYTES * 4),
+            maxOf(minBytes, frameSamples(rate) * 2 * 4),
         )
-        check(record.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord failed to initialise" }
-        return record
+        if (record.state == AudioRecord.STATE_INITIALIZED) return record
+        record.release()
+        return null
     }
 
     private fun openTrack(): AudioTrack {
@@ -109,15 +154,19 @@ class AudioEngine(
             .build()
     }
 
-    private fun captureLoop(record: AudioRecord) {
+    private fun captureLoop(capture: Capture, keepGoing: () -> Boolean) {
+        val record = capture.record
         val effects = enableEffects(record.audioSessionId)
-        val frame = ShortArray(AudioFormat.FRAME_SAMPLES)
+        val frame = ShortArray(frameSamples(capture.rate))
         var bitrate = AudioFormat.HIGH_BITRATE
-        codecs.encoder().use { encoder ->
+        codecs.encoder(capture.rate).use { encoder ->
             record.startRecording()
             try {
-                while (running && readFrame(record, frame)) {
+                while (keepGoing() && readFrame(record, frame)) {
                     val capturedAt = SystemClock.elapsedRealtimeNanos() - FRAME_NANOS
+                    // RNNoise costs about a third of a small CPU core, so it only runs when the
+                    // frame could be sent.
+                    if (gate.listening) capture.reducer?.process(frame)
                     transmitting = gate.process(frame)
                     if (!transmitting) continue
                     val wanted = targetBitrate()
@@ -127,7 +176,6 @@ class AudioEngine(
             } finally {
                 transmitting = false
                 record.stop()
-                record.release()
                 effects.forEach(AudioEffect::release)
             }
         }
@@ -215,12 +263,13 @@ class AudioEngine(
 
     private companion object {
         const val TAG = "HoplineAudio"
-        const val FRAME_BYTES = AudioFormat.FRAME_SAMPLES * 2
         const val FRAME_NANOS = AudioFormat.FRAME_MS * 1_000_000L
         const val PAUSE_AFTER_SILENT_TICKS = 50
         const val INITIAL_OUTPUT_FRAMES = 2
         const val NORMAL_LINK_PCT = 10
         const val LOSSY_LINK_PCT = 25
         const val THREAD_JOIN_MS = 500L
+
+        fun frameSamples(rate: Int) = rate * AudioFormat.FRAME_MS / 1000
     }
 }

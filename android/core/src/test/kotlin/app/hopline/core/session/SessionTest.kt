@@ -7,6 +7,7 @@ import app.hopline.core.geo.GeoFix
 import app.hopline.core.mesh.ControlMessage
 import app.hopline.core.mesh.EpochPair
 import app.hopline.core.transport.LinkProfile
+import app.hopline.core.transport.LinkQuality
 import app.hopline.core.transport.SimNetwork
 import java.util.Random
 import kotlin.test.Test
@@ -44,6 +45,16 @@ class LinkHealthTest {
         policy.update(8_000, 1)
         assertEquals(false, policy.update(16_000, 1))
         assertEquals(true, policy.update(18_000, 1))
+        assertEquals(AudioFormat.HIGH_BITRATE, policy.bitrate)
+    }
+
+    @Test
+    fun `battery saver holds the low bitrate until turned off`() {
+        val policy = BitratePolicy()
+        policy.forcedLow = true
+        assertEquals(AudioFormat.LOW_BITRATE, policy.bitrate)
+        assertEquals(false, policy.update(0, 0))
+        policy.forcedLow = false
         assertEquals(AudioFormat.HIGH_BITRATE, policy.bitrate)
     }
 
@@ -164,6 +175,44 @@ class SessionSimTest {
         assertEquals(listOf<Pair<String?, GroupSignal>>("a" to GroupSignal.REGROUP), riders[2].events.signals)
         assertEquals(riders[2].events.signals, riders[1].events.signals)
         assertTrue(riders[0].events.signals.isEmpty(), "no echo to the sender")
+    }
+
+    @Test
+    fun `link quality is shown for the direct neighbour only`() {
+        val riders = listOf(rider("a", 1), rider("b", 2), rider("c", 3))
+        net.chain(listOf("a", "b", "c"))
+        riders.forEach { it.session.start() }
+        runPeriodic(riders, untilMs = 4_000)
+        net.advanceBy(3_000)
+        net.node("a").reportLinkQuality("b", LinkQuality.HIGH)
+
+        val seen = riders[0].session.snapshot().riders.associateBy { it.name }
+        assertEquals(LinkQuality.HIGH, seen.getValue("b").link)
+        assertNull(seen.getValue("c").link, "two hops away")
+
+        net.disconnect("a", "b")
+        assertTrue(riders[0].session.snapshot().riders.all { it.link == null })
+    }
+
+    @Test
+    fun `battery saver measures round trips less often but keeps heartbeats`() {
+        fun packetsFromA(saver: Boolean): Int {
+            val n = SimNetwork(seed = 5)
+            val secretHere = ByteArray(GroupKeys.SECRET_SIZE) { 3 }
+            val sessions = listOf("a", "b").mapIndexed { i, id ->
+                Session(n.node(id), SessionIdentity(id, secretHere, i + 1, 10L + i), FakeCodec(), n, n, Random(i.toLong()), { 80 }, Events())
+            }
+            n.connect("a", "b")
+            sessions[0].batterySaver = saver
+            sessions.forEach { it.start() }
+            repeat(20) { k -> n.schedule(k * Session.HEARTBEAT_INTERVAL_MS) { sessions.forEach { it.periodic() } } }
+            n.advanceBy(39_000)
+            assertEquals(RiderTable.MAX_BARS, sessions[1].snapshot().riders.single().signalBars)
+            return n.sentCount("a", "b")
+        }
+        val normal = packetsFromA(saver = false)
+        val saver = packetsFromA(saver = true)
+        assertEquals(normal - 16, saver, "16 of 20 pings skipped")
     }
 
     @Test

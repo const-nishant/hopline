@@ -10,6 +10,7 @@ import app.hopline.core.mesh.ControlMessage
 import app.hopline.core.mesh.MeshListener
 import app.hopline.core.mesh.MeshRouter
 import app.hopline.core.mesh.VoiceFrame
+import app.hopline.core.transport.LinkQuality
 import app.hopline.core.transport.LinkState
 import app.hopline.core.transport.PeerId
 import app.hopline.core.transport.Transport
@@ -88,6 +89,18 @@ class Session(
     private var foreignVersionAt: Long? = null
     private var ownFix: GeoFix? = null
     private var ownFixAtMs = 0L
+    private val linkQuality = HashMap<PeerId, LinkQuality>()
+    private var periods = 0
+
+    /**
+     * Battery saver: holds the low bitrate and measures neighbour round trips less often.
+     * Heartbeats keep their pace, because other riders' signal bars and lost alerts count them.
+     */
+    var batterySaver: Boolean = false
+        set(value) {
+            field = value
+            bitrate.forcedLow = value
+        }
 
     fun start() = router.start()
 
@@ -115,7 +128,8 @@ class Session(
     fun periodic() {
         val now = clock.nowMs()
         heartbeat()
-        pingNeighbours(now)
+        if (!batterySaver || periods % SAVER_PING_EVERY == 0) pingNeighbours(now)
+        periods++
         riders.tick(now).forEach(events::onRiderEvent)
         if (bitrate.update(now, worstLossAboutMe)) events.onBitrateChanged(bitrate.bitrate)
         worstLossAboutMe = null
@@ -125,7 +139,7 @@ class Session(
         linkState = linkState,
         neighbours = knownNeighbours.size,
         senderId = router.senderId,
-        riders = riders.snapshot(clock.nowMs(), freshFix()),
+        riders = riders.snapshot(clock.nowMs(), freshFix()).map { it.copy(link = linkOf(it)) },
         bitrate = bitrate.bitrate,
         relayed = router.stats.relayed,
         clockSkewMs = lastSkewAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { lastSkewMs },
@@ -159,12 +173,17 @@ class Session(
         val arrived = peers - knownNeighbours
         knownNeighbours = peers
         neighbourSenders.keys.retainAll(peers)
+        linkQuality.keys.retainAll(peers)
         pendingPings.values.removeIf { it.first !in peers }
         if (arrived.isNotEmpty()) heartbeat()
     }
 
     override fun onLinkStateChanged(state: LinkState) {
         linkState = state
+    }
+
+    override fun onLinkQuality(peer: PeerId, quality: LinkQuality) {
+        if (peer in knownNeighbours) linkQuality[peer] = quality
     }
 
     override fun onVersionMismatch(version: Int) {
@@ -202,6 +221,12 @@ class Session(
         router.broadcast(hb)
     }
 
+    private fun linkOf(rider: RiderSnapshot): LinkQuality? {
+        if (rider.hops != 1 || rider.lost) return null
+        val peer = neighbourSenders.entries.firstOrNull { it.value == rider.sender }?.key ?: return null
+        return linkQuality[peer]
+    }
+
     private fun freshFix(): GeoFix? = ownFix?.takeIf { clock.nowMs() - ownFixAtMs < MAX_FIX_AGE_MS }
 
     private fun sharedLocation(): SharedLocation? =
@@ -220,6 +245,7 @@ class Session(
         const val HEARTBEAT_INTERVAL_MS = 2_000L
         private const val PING_TIMEOUT_MS = 5_000L
         private const val SKEW_WARNING_MS = 10_000L
+        private const val SAVER_PING_EVERY = 5
 
         /** Older fixes are not shared or used for distances: at riding speed they are far off. */
         const val MAX_FIX_AGE_MS = 30_000L

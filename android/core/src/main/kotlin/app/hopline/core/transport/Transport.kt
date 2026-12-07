@@ -6,6 +6,12 @@ typealias PeerId = String
 /** Coarse state of a transport's radio activity. */
 enum class LinkState { IDLE, SEARCHING, CONNECTED }
 
+/**
+ * How much data a neighbour link can carry, as the radio layer reports it. It mostly tells
+ * Bluetooth ([LOW]) from Wi-Fi ([HIGH]); it is not signal strength.
+ */
+enum class LinkQuality { UNKNOWN, LOW, MEDIUM, HIGH }
+
 /** Receives events from a [Transport]. Calls may arrive on any thread the transport chooses. */
 interface TransportListener {
     /** A datagram arrived from the direct neighbour [from]. */
@@ -16,6 +22,9 @@ interface TransportListener {
 
     /** The transport's overall state changed. */
     fun onStateChanged(state: LinkState)
+
+    /** The radio layer re-rated the link to [peer]; transports that cannot tell never call this. */
+    fun onLinkQuality(peer: PeerId, quality: LinkQuality) = Unit
 }
 
 /**

@@ -35,9 +35,12 @@ class SignalBars extends StatelessWidget {
 
 /// One rider: name, talking state, hop count, signal and battery; lost riders are marked in red.
 class RiderTile extends StatelessWidget {
-  const RiderTile({required this.rider, this.heading, super.key});
+  const RiderTile({required this.rider, this.heading, this.onTap, super.key});
 
   final Rider rider;
+
+  /// Opens the rider's volume controls.
+  final VoidCallback? onTap;
 
   /// This rider's heading, to turn the direction arrow; null shows a compass point.
   final int? heading;
@@ -46,8 +49,16 @@ class RiderTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final hops = rider.hops == 1 ? 'direct' : '${rider.hops} hops';
     final battery = rider.battery <= 100 ? ' · ${rider.battery}%' : '';
+    final link = switch (rider.link) {
+      LinkSpeed.fast => ' · fast link',
+      LinkSpeed.medium => ' · medium link',
+      LinkSpeed.slow => ' · slow link',
+      null => '',
+    };
+    final muted = rider.mutedHere ? ' · muted for you' : '';
     return ListTile(
       minTileHeight: 64,
+      onTap: onTap,
       leading: Icon(
         rider.lost
             ? Icons.warning_amber
@@ -62,7 +73,7 @@ class RiderTile extends StatelessWidget {
         style: const TextStyle(fontSize: 20),
       ),
       subtitle: Text(
-        rider.lost ? 'Lost: out of range' : '$hops$battery',
+        rider.lost ? 'Lost: out of range' : '$hops$link$battery$muted',
         style: TextStyle(
           color: rider.lost ? AppTheme.alertRed : AppTheme.muted,
         ),

@@ -161,14 +161,97 @@ void main() {
   ) async {
     await _pump(
       tester,
-      const RideStatus(running: true, spokenAlerts: false, helmetButton: true),
+      const RideStatus(
+        running: true,
+        spokenAlerts: false,
+        helmetButton: true,
+        noiseReduction: true,
+        noiseReductionActive: true,
+        batterySaver: true,
+      ),
     );
     await tester.tap(find.byTooltip('Ride settings'));
     await tester.pumpAndSettle();
     final switches = tester.widgetList<SwitchListTile>(
       find.byType(SwitchListTile),
     );
-    expect(switches.map((s) => s.value), [false, true, false, false]);
+    expect(switches.map((s) => s.value), [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
+
+  testWidgets('noise reduction says when the phone cannot run it', (
+    tester,
+  ) async {
+    await _pump(tester, const RideStatus(running: true, noiseReduction: true));
+    await tester.tap(find.byTooltip('Ride settings'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('cannot record at 48 kHz'), findsOneWidget);
+  });
+
+  testWidgets('the sensitivity slider sends the margin when released', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(tester, const RideStatus(running: true));
+    await tester.tap(find.byTooltip('Ride settings'));
+    await tester.pumpAndSettle();
+    final slider = find.byType(Slider);
+    await tester.ensureVisible(slider);
+    await tester.drag(slider, const Offset(400, 0));
+    await tester.pumpAndSettle();
+    expect(calls.map((c) => c.method), ['setVoiceSensitivity']);
+    expect(calls.single.arguments, {'marginDb': RideStatus.minVoiceMarginDb});
+  });
+
+  testWidgets('tapping a rider opens volume controls that mute them', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(
+      tester,
+      const RideStatus(
+        running: true,
+        riders: [
+          Rider(
+            id: 7,
+            name: 'Asha',
+            hops: 1,
+            signal: 4,
+            battery: 60,
+            talking: false,
+            lost: false,
+            link: LinkSpeed.fast,
+          ),
+        ],
+      ),
+    );
+    await tester.scrollUntilVisible(find.text('Asha'), 200);
+    expect(find.textContaining('fast link'), findsOneWidget);
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mute for me'));
+    expect(calls.single.method, 'setRiderVolume');
+    expect(calls.single.arguments, {'rider': 7, 'volume': 0.0});
   });
 
   testWidgets('a rider calling for help is shown with distance and direction', (

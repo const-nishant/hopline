@@ -4,6 +4,7 @@ import app.hopline.core.geo.Geo
 import app.hopline.core.geo.GeoFix
 import app.hopline.core.geo.SharedLocation
 import app.hopline.core.mesh.ControlMessage
+import app.hopline.core.transport.LinkQuality
 
 /** What the UI shows for one other rider. */
 data class RiderSnapshot(
@@ -23,6 +24,8 @@ data class RiderSnapshot(
     val locationAgeS: Int? = null,
     /** The rider has called for help and not yet cancelled. */
     val sos: Boolean = false,
+    /** For a direct neighbour, how much its radio link can carry, once the radio has said. */
+    val link: LinkQuality? = null,
 )
 
 /** A rider went silent long enough to be considered out of range, or came back. */

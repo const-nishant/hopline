@@ -123,6 +123,11 @@ class SimTransport internal constructor(
         to.forEach { network.transmit(id, it, bytes) }
     }
 
+    /** Reports a re-rated link to [peer], as a radio would after switching medium. */
+    fun reportLinkQuality(peer: PeerId, quality: LinkQuality) {
+        listener?.onLinkQuality(peer, quality)
+    }
+
     internal fun deliver(from: PeerId, bytes: ByteArray) {
         listener?.onReceive(from, bytes)
     }

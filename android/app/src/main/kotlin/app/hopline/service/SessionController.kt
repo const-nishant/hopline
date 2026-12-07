@@ -22,6 +22,7 @@ import app.hopline.core.audio.VoiceGate
 import app.hopline.core.crypto.GroupKeys
 import app.hopline.core.geo.Geo
 import app.hopline.core.session.GroupSignal
+import app.hopline.core.session.RideTotals
 import app.hopline.core.session.RiderEvent
 import app.hopline.core.session.RiderSnapshot
 import app.hopline.core.session.Session
@@ -54,7 +55,7 @@ class SessionController(
     private val random = SecureRandom()
     private val thread = HandlerThread("hopline-session", Process.THREAD_PRIORITY_AUDIO).apply { start() }
     private val handler = Handler(thread.looper)
-    private val gate = VoiceGate().apply { mode = prefs.talkMode }
+    private val gate = VoiceGate(marginDb = prefs.voiceMarginDb.toDouble()).apply { mode = prefs.talkMode }
     private val ducker = FocusDucker(context)
     private val announcer = Announcer(context, ducker).apply { spoken = prefs.spokenAlerts }
     @Volatile private var helmetButton: HelmetButton? = null
@@ -85,6 +86,8 @@ class SessionController(
         onPlaying = { ducker.hold(VOICE_HOLDER, it) },
     )
 
+    private val totals = RideTotals(System.currentTimeMillis(), batteryPctOrNull())
+
     private val notifier = AlertNotifier(context)
     private val safety = RideSafety(context, handler, session, announcer, ::onHelpChanged)
     private val ridersNeedingHelp = HashSet<Int>()
@@ -100,12 +103,16 @@ class SessionController(
         wakeLock.acquire(MAX_RIDE_MS)
         router.start()
         setHelmetButton(prefs.helmetButton)
+        safety.setSaving(prefs.batterySaver)
         safety.setSharing(prefs.locationSharing)
         safety.setCrashDetection(prefs.crashDetection)
+        val saver = prefs.batterySaver
         handler.post {
+            session.batterySaver = saver
             session.start()
             handler.post(statusTick)
         }
+        audio.noiseReduction = prefs.noiseReduction
         audio.start()
     }
 
@@ -118,6 +125,7 @@ class SessionController(
         val stopped = CountDownLatch(1)
         handler.post {
             handler.removeCallbacks(statusTick)
+            prefs.lastRideSummary = totals.summary(System.currentTimeMillis(), batteryPctOrNull())
             session.stop()
             metrics.close()
             stopped.countDown()
@@ -181,6 +189,26 @@ class SessionController(
         prefs.crashDetection = enabled
         return safety.setCrashDetection(enabled)
     }
+
+    /** [marginDb] above the noise floor opens voice activation; lower is more sensitive. */
+    fun setVoiceSensitivity(marginDb: Int) {
+        prefs.voiceMarginDb = marginDb
+        gate.marginDb = marginDb.toDouble()
+    }
+
+    fun setNoiseReduction(enabled: Boolean) {
+        prefs.noiseReduction = enabled
+        audio.noiseReduction = enabled
+    }
+
+    fun setBatterySaver(enabled: Boolean) {
+        prefs.batterySaver = enabled
+        safety.setSaving(enabled)
+        handler.post { session.batterySaver = enabled }
+    }
+
+    /** For this ride only: rider ids are not kept between rides. 0 mutes the rider. */
+    fun setRiderVolume(sender: Int, gain: Float) = session.playout.setGain(sender, gain)
 
     fun callForHelp() = safety.callForHelp()
 
@@ -254,10 +282,13 @@ class SessionController(
             if (ticks % TICKS_PER_SECOND == 0) safety.tick()
             if (ticks++ % TICKS_PER_PERIOD == 0) {
                 session.periodic()
+                val snapshot = session.snapshot()
+                val received = session.playout.drainStats()
                 metrics.onPeriod(
-                    session.snapshot(), session.playout.bufferedFrames(), audio.outputBufferMs,
-                    session.playout.drainStats(), session.playout.targetFrames(),
+                    snapshot, session.playout.bufferedFrames(), audio.outputBufferMs, received,
+                    session.playout.targetFrames(),
                 )
+                totals.onPeriod(snapshot, received)
             }
             StatusHub.publishStatus(statusMap(session.snapshot()))
             handler.postDelayed(this, STATUS_INTERVAL_MS)
@@ -268,6 +299,7 @@ class SessionController(
         handler.post {
             session.sendVoice(packet)
             metrics.onFrameSent(SystemClock.elapsedRealtimeNanos() - capturedAtNanos)
+            totals.onFrameSent()
         }
     }
 
@@ -290,6 +322,10 @@ class SessionController(
         "crashDetection" to safety.crashDetection,
         "crashCountdown" to safety.countdownLeftS,
         "helpCallActive" to safety.helpCallActive,
+        "voiceMarginDb" to gate.marginDb.toInt(),
+        "noiseReduction" to audio.noiseReduction,
+        "noiseReductionActive" to audio.noiseReductionActive,
+        "batterySaver" to safety.saving,
         "route" to route.name.lowercase(),
         "bitrate" to s.bitrate,
         "relayed" to s.relayed,
@@ -309,11 +345,16 @@ class SessionController(
                 "bearingDeg" to it.bearingDeg,
                 "locationAgeS" to it.locationAgeS,
                 "sos" to it.sos,
+                "volume" to session.playout.gain(it.sender).toDouble(),
+                "link" to it.link?.name?.lowercase(),
             )
         },
     )
 
-    private fun batteryPct(): Int = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 255
+    private fun batteryPct(): Int = batteryPctOrNull() ?: 255
+
+    private fun batteryPctOrNull(): Int? =
+        battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?.takeIf { it in 0..100 }
 
     private companion object {
         const val STATUS_INTERVAL_MS = 250L

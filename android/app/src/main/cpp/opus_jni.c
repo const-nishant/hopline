@@ -5,9 +5,10 @@
 #include <stdint.h>
 #include <opus.h>
 
-#define SAMPLE_RATE 16000
 #define CHANNELS 1
-#define FRAME_SAMPLES 320
+// Capture runs at 16 kHz, or at 48 kHz when noise reduction needs it. Either way the encoder is
+// capped at wideband, so every stream sounds and decodes the same on every phone.
+#define MAX_CAPTURE_FRAME_SAMPLES 960
 // Decoding straight to 48 kHz, the usual native output rate, lets Android use its low-latency
 // output path; Opus decodes a 16 kHz stream at any of its supported rates.
 #define PLAYBACK_RATE 48000
@@ -19,12 +20,14 @@ static OpusEncoder *as_encoder(jlong handle) { return (OpusEncoder *) (intptr_t)
 static OpusDecoder *as_decoder(jlong handle) { return (OpusDecoder *) (intptr_t) handle; }
 
 JNIEXPORT jlong JNICALL
-Java_app_hopline_audio_OpusNative_encoderCreate(JNIEnv *env, jobject self, jint bitrate) {
+Java_app_hopline_audio_OpusNative_encoderCreate(JNIEnv *env, jobject self, jint bitrate, jint sample_rate) {
     (void) env;
     (void) self;
+    if (sample_rate != 16000 && sample_rate != 48000) return 0;
     int err = OPUS_OK;
-    OpusEncoder *enc = opus_encoder_create(SAMPLE_RATE, CHANNELS, OPUS_APPLICATION_VOIP, &err);
+    OpusEncoder *enc = opus_encoder_create(sample_rate, CHANNELS, OPUS_APPLICATION_VOIP, &err);
     if (err != OPUS_OK || enc == NULL) return 0;
+    opus_encoder_ctl(enc, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_WIDEBAND));
     opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrate));
     opus_encoder_ctl(enc, OPUS_SET_SIGNAL(OPUS_SIGNAL_VOICE));
     opus_encoder_ctl(enc, OPUS_SET_INBAND_FEC(1));
@@ -37,13 +40,16 @@ JNIEXPORT jint JNICALL
 Java_app_hopline_audio_OpusNative_encode(JNIEnv *env, jobject self, jlong handle, jshortArray pcm,
                                          jbyteArray out) {
     (void) self;
-    opus_int16 samples[FRAME_SAMPLES];
+    opus_int16 samples[MAX_CAPTURE_FRAME_SAMPLES];
     unsigned char packet[MAX_PACKET_BYTES];
-    if ((*env)->GetArrayLength(env, pcm) != FRAME_SAMPLES) return OPUS_BAD_ARG;
-    (*env)->GetShortArrayRegion(env, pcm, 0, FRAME_SAMPLES, samples);
+    opus_int32 rate = 0;
+    if (opus_encoder_ctl(as_encoder(handle), OPUS_GET_SAMPLE_RATE(&rate)) != OPUS_OK) return OPUS_BAD_ARG;
+    const int frame_samples = (int) (rate / 50);
+    if ((*env)->GetArrayLength(env, pcm) != frame_samples) return OPUS_BAD_ARG;
+    (*env)->GetShortArrayRegion(env, pcm, 0, frame_samples, samples);
     jint capacity = (*env)->GetArrayLength(env, out);
     if (capacity > MAX_PACKET_BYTES) capacity = MAX_PACKET_BYTES;
-    int n = opus_encode(as_encoder(handle), samples, FRAME_SAMPLES, packet, capacity);
+    int n = opus_encode(as_encoder(handle), samples, frame_samples, packet, capacity);
     if (n > 0) (*env)->SetByteArrayRegion(env, out, 0, n, (const jbyte *) packet);
     return n;
 }

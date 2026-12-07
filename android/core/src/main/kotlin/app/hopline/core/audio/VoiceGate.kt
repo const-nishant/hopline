@@ -16,18 +16,29 @@ enum class TalkMode { VOICE_ACTIVATED, PUSH_TO_TALK }
  * falls quickly and rises slowly, more slowly while the gate is open, so steady wind noise is
  * learned without closing on a long sentence. Push-to-talk ignores energy. Mute wins over both.
  *
+ * A smaller margin is more sensitive: quieter speech opens the gate, but so does more wind.
+ *
  * Not thread-safe; the setters may be called from any thread as single volatile writes.
  */
 class VoiceGate(
     private val hangFrames: Int = 15,
-    private val marginDb: Double = 12.0,
+    marginDb: Double = DEFAULT_MARGIN_DB,
     private val minSpeechDbfs: Double = -50.0,
 ) {
+    /** How far above the noise floor a frame must be to count as voice, in dB. */
+    @Volatile var marginDb: Double = marginDb.coerceIn(MIN_MARGIN_DB, MAX_MARGIN_DB)
+        set(value) {
+            field = value.coerceIn(MIN_MARGIN_DB, MAX_MARGIN_DB)
+        }
+
     @Volatile var mode: TalkMode = TalkMode.VOICE_ACTIVATED
 
     @Volatile var pushToTalkHeld: Boolean = false
 
     @Volatile var muted: Boolean = false
+
+    /** False when nothing captured now could be sent: muted, or push-to-talk not held. */
+    val listening: Boolean get() = !muted && (mode == TalkMode.VOICE_ACTIVATED || pushToTalkHeld)
 
     private var noiseDbfs = INITIAL_NOISE_DBFS
     private var hangLeft = 0
@@ -58,6 +69,9 @@ class VoiceGate(
     }
 
     companion object {
+        const val DEFAULT_MARGIN_DB = 12.0
+        const val MIN_MARGIN_DB = 6.0
+        const val MAX_MARGIN_DB = 18.0
         private const val INITIAL_NOISE_DBFS = -70.0
         private const val FLOOR_DBFS = -96.0
         private const val FALL_RATE = 0.2

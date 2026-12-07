@@ -1,11 +1,13 @@
 package app.hopline.core.audio
 
 /**
- * PCM formats, all mono 16-bit in 20 ms frames. Capture and encoding run at 16 kHz; decoders output
+ * PCM formats, all mono 16-bit in 20 ms frames. Capture runs at 16 kHz, or at 48 kHz when noise
+ * reduction is on (it needs that rate); encoded audio is wideband either way. Decoders output
  * 48 kHz, the usual native speaker rate, so playback can take Android's low-latency path.
  */
 object AudioFormat {
     const val SAMPLE_RATE = 16_000
+    const val NOISE_REDUCTION_RATE = 48_000
     const val FRAME_MS = 20
     const val FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS / 1000
     const val PLAYBACK_RATE = 48_000
@@ -37,7 +39,8 @@ interface VoiceDecoder : AutoCloseable {
 
 /** Creates codec instances; one decoder per remote talker. */
 interface CodecFactory {
-    fun encoder(): VoiceEncoder
+    /** An encoder for 20 ms frames captured at [inputRate] Hz. */
+    fun encoder(inputRate: Int = AudioFormat.SAMPLE_RATE): VoiceEncoder
 
     fun decoder(): VoiceDecoder
 }

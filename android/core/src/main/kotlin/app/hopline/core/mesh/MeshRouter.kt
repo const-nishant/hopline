@@ -8,6 +8,7 @@ import app.hopline.core.packet.Flags
 import app.hopline.core.packet.Packet
 import app.hopline.core.packet.PacketCodec
 import app.hopline.core.packet.PacketHeader
+import app.hopline.core.transport.LinkQuality
 import app.hopline.core.transport.LinkState
 import app.hopline.core.transport.PeerId
 import app.hopline.core.transport.Transport
@@ -46,6 +47,9 @@ interface MeshListener {
 
     /** A neighbour sent a packet in protocol [version], which this phone cannot read. */
     fun onVersionMismatch(version: Int)
+
+    /** The link to neighbour [peer] was re-rated by the radio layer. */
+    fun onLinkQuality(peer: PeerId, quality: LinkQuality) = Unit
 }
 
 /** Counters for diagnostics; only touched on the router's thread. */
@@ -151,6 +155,8 @@ class MeshRouter(
     override fun onPeersChanged(peers: Set<PeerId>) = listener.onNeighboursChanged(peers)
 
     override fun onStateChanged(state: LinkState) = listener.onLinkStateChanged(state)
+
+    override fun onLinkQuality(peer: PeerId, quality: LinkQuality) = listener.onLinkQuality(peer, quality)
 
     private fun receiveVoice(from: PeerId, packet: Packet) {
         val h = packet.header

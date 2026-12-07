@@ -8,8 +8,10 @@ import kotlin.math.tanh
  * Turns incoming voice frames from many riders into one 20 ms PCM frame per [tick].
  *
  * Each sender gets a [JitterBuffer] and its own decoder. At most [maxTalkers] are mixed, in the
- * order they started talking; a fourth waits until a slot frees up. Thread-safe: frames are
- * pushed from the network thread and ticks come from the audio thread.
+ * order they started talking; a fourth waits until a slot frees up. Each sender has a volume
+ * ([setGain]); a muted sender is still decoded, to keep its decoder in step, but never takes a
+ * slot. Thread-safe: frames are pushed from the network thread and ticks come from the audio
+ * thread.
  */
 class Playout(
     private val codecs: CodecFactory,
@@ -23,6 +25,19 @@ class Playout(
 
     private val streams = HashMap<Int, Stream>()
     private val talkers = ArrayList<Int>()
+    private val gains = HashMap<Int, Float>()
+
+    /** Sets [sender]'s volume: 0 mutes, 1 is unchanged, up to [MAX_GAIN]. */
+    @Synchronized
+    fun setGain(sender: Int, gain: Float) {
+        val g = gain.coerceIn(0f, MAX_GAIN)
+        if (g == 1f) gains.remove(sender) else gains[sender] = g
+        if (g == 0f) talkers.remove(sender)
+    }
+
+    /** [sender]'s volume; 1 unless changed with [setGain]. */
+    @Synchronized
+    fun gain(sender: Int): Float = gains[sender] ?: 1f
 
     /** Queues one frame from [sender]. A new [epoch] restarts that sender's sequence space. */
     @Synchronized
@@ -39,10 +54,13 @@ class Playout(
         while (iterator.hasNext()) {
             val (sender, stream) = iterator.next()
             val pcm = decodeNext(stream)
-            if (pcm != null) {
+            val gain = gains[sender] ?: 1f
+            if (pcm != null && gain > 0f) {
                 stream.idleTicks = 0
-                decoded[sender] = pcm
+                decoded[sender] = if (gain == 1f) pcm else Mixer.scale(pcm, gain)
                 if (sender !in talkers && talkers.size < maxTalkers) talkers += sender
+            } else if (pcm != null) {
+                stream.idleTicks = 0
             } else {
                 talkers.remove(sender)
                 if (++stream.idleTicks > idleTicksBeforeRelease) {
@@ -78,6 +96,10 @@ class Playout(
         talkers.clear()
     }
 
+    companion object {
+        const val MAX_GAIN = 2f
+    }
+
     private fun openStream(sender: Int, epoch: Long): Stream {
         streams.remove(sender)?.decoder?.close()
         return Stream(epoch, codecs.decoder()).also { streams[sender] = it }
@@ -107,6 +129,10 @@ object Mixer {
             softLimit(sum.toDouble()).toInt().toShort()
         }
     }
+
+    /** [frame] multiplied by [gain], soft-limited like a mix. */
+    fun scale(frame: ShortArray, gain: Float): ShortArray =
+        ShortArray(frame.size) { softLimit(frame[it] * gain.toDouble()).toInt().toShort() }
 
     internal fun softLimit(x: Double): Double {
         val magnitude = abs(x)

@@ -41,6 +41,7 @@ class LossMeter(private val minExpected: Int = 10) {
  * Drops to the low rate after loss stays above [degradePct] for [degradeAfterMs]; returns to the
  * high rate after it stays below [recoverPct] for [recoverAfterMs]. Periods with no reports
  * (nobody heard this rider talk) keep the current choice and restart the timers.
+ * [forcedLow] (battery saver) holds the low rate whatever the reports say.
  */
 class BitratePolicy(
     private val degradePct: Int = 10,
@@ -48,18 +49,27 @@ class BitratePolicy(
     private val degradeAfterMs: Long = 5_000,
     private val recoverAfterMs: Long = 10_000,
 ) {
-    @Volatile var bitrate: Int = AudioFormat.HIGH_BITRATE
-        private set
+    @Volatile private var adaptive: Int = AudioFormat.HIGH_BITRATE
+
+    /** Holds the low rate regardless of loss, to save battery. */
+    @Volatile var forcedLow: Boolean = false
+
+    /** The rate to encode at now. */
+    val bitrate: Int get() = if (forcedLow) AudioFormat.LOW_BITRATE else adaptive
 
     private var since: Long? = null
 
     val isLow: Boolean get() = bitrate == AudioFormat.LOW_BITRATE
 
-    /** Feeds the worst loss reported about this rider in the latest period; returns true if the rate changed. */
+    /**
+     * Feeds the worst loss reported about this rider in the latest period; returns true if the
+     * loss-driven rate changed.
+     */
     fun update(nowMs: Long, worstLossPct: Int?): Boolean {
+        val low = adaptive == AudioFormat.LOW_BITRATE
         val pressing = when {
             worstLossPct == null -> false
-            isLow -> worstLossPct < recoverPct
+            low -> worstLossPct < recoverPct
             else -> worstLossPct > degradePct
         }
         if (!pressing) {
@@ -67,9 +77,9 @@ class BitratePolicy(
             return false
         }
         val start = since ?: nowMs.also { since = it }
-        val wait = if (isLow) recoverAfterMs else degradeAfterMs
+        val wait = if (low) recoverAfterMs else degradeAfterMs
         if (nowMs - start < wait) return false
-        bitrate = if (isLow) AudioFormat.HIGH_BITRATE else AudioFormat.LOW_BITRATE
+        adaptive = if (low) AudioFormat.HIGH_BITRATE else AudioFormat.LOW_BITRATE
         since = null
         return true
     }
