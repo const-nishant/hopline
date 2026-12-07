@@ -1,5 +1,6 @@
 package app.hopline.core.mesh
 
+import app.hopline.core.Clock
 import app.hopline.core.crypto.Aead
 import app.hopline.core.crypto.GroupKeys
 import app.hopline.core.crypto.VoiceNonce
@@ -12,6 +13,7 @@ import app.hopline.core.transport.PeerId
 import app.hopline.core.transport.Transport
 import app.hopline.core.transport.TransportListener
 import java.util.Random
+import kotlin.math.abs
 
 /** A verified, first-seen voice frame from another rider. */
 class VoiceFrame(
@@ -55,6 +57,9 @@ class RouterStats {
  * hop budget than the copy already forwarded is re-forwarded but not played again, so a slow long
  * path cannot cut the reach of a faster short one.
  *
+ * Control messages more than [MAX_CLOCK_SKEW_MS] away from this phone's wall clock are rejected,
+ * so traffic recorded on an earlier ride with the same group key cannot be replayed later.
+ *
  * Not thread-safe: call every method, and let the transport deliver, on one thread.
  */
 class MeshRouter(
@@ -62,6 +67,7 @@ class MeshRouter(
     keys: GroupKeys,
     senderId: Int,
     private val bootId: Long,
+    private val wallClock: Clock,
     private val random: Random,
     private val listener: MeshListener,
 ) : TransportListener {
@@ -169,6 +175,10 @@ class MeshRouter(
             if (envelope.bootId != bootId && h.sender == senderId) listener.onSenderIdCollision()
             return
         }
+        if (abs(wallClock.nowMs() - envelope.sentAtMs) > MAX_CLOCK_SKEW_MS) {
+            stats.rejected++
+            return
+        }
         val key = ControlKey(h.sender, envelope.bootId, envelope.counter)
         val seenHops = controlSeen.hopsFor(key)
         if (seenHops != null) {
@@ -210,7 +220,7 @@ class MeshRouter(
         val counter = ++controlCounter
         val header = PacketHeader(PacketCodec.VERSION, Flags.CONTROL, senderId, (counter and 0xFFFF).toInt(), hops)
         val nonce = ByteArray(Aead.NONCE_SIZE).also(random::nextBytes)
-        val plain = ControlCodec.encode(ControlEnvelope(bootId, counter, message))
+        val plain = ControlCodec.encode(ControlEnvelope(bootId, counter, wallClock.nowMs(), message))
         val body = nonce + controlAead.seal(nonce, PacketCodec.aad(header), plain)
         return PacketCodec.encode(Packet(header, body))
     }
@@ -237,6 +247,7 @@ class MeshRouter(
     private fun distanceOf(hops: Int) = PacketCodec.MAX_HOPS - hops + 1
 
     companion object {
+        const val MAX_CLOCK_SKEW_MS = 5 * 60_000L
         private const val CONTROL_DEDUP_CAPACITY = 128
     }
 }

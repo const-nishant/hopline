@@ -87,3 +87,17 @@ class SimNetworkTest {
         assertTrue(rb.received.isEmpty())
     }
 }
+
+class BackoffTest {
+    @Test
+    fun `delays double up to the cap with bounded jitter, and reset`() {
+        val backoff = Backoff(java.util.Random(3))
+        val bases = listOf(1_000L, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000)
+        bases.forEach { base ->
+            val delay = backoff.nextDelayMs()
+            assertTrue(delay in base..base + base / 4, "delay $delay for base $base")
+        }
+        backoff.reset()
+        assertTrue(backoff.nextDelayMs() in 1_000L..1_250L)
+    }
+}

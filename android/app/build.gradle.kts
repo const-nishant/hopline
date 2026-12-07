@@ -52,6 +52,7 @@ flutter {
 dependencies {
     implementation(project(":core"))
     implementation("com.google.android.gms:play-services-nearby:19.5.1")
+    implementation("com.google.android.gms:play-services-base:18.5.0")
     implementation("androidx.core:core-ktx:1.18.0")
 
     androidTestImplementation("androidx.test:runner:1.7.0")

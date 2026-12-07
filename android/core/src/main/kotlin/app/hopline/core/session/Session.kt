@@ -50,6 +50,7 @@ class Session(
     private val identity: SessionIdentity,
     codecs: CodecFactory,
     private val clock: Clock,
+    wallClock: Clock,
     private val random: Random,
     private val batteryPct: () -> Int,
     private val events: SessionEvents,
@@ -58,7 +59,7 @@ class Session(
     val bitrate = BitratePolicy()
 
     private val router = MeshRouter(
-        transport, GroupKeys.derive(identity.groupSecret), identity.senderId, identity.bootId, random, this,
+        transport, GroupKeys.derive(identity.groupSecret), identity.senderId, identity.bootId, wallClock, random, this,
     )
     private val riders = RiderTable()
     private val loss = LossMeter()

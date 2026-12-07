@@ -1,5 +1,6 @@
 package app.hopline.core.mesh
 
+import app.hopline.core.Clock
 import app.hopline.core.crypto.GroupKeys
 import app.hopline.core.transport.LinkProfile
 import app.hopline.core.transport.LinkState
@@ -16,7 +17,12 @@ private const val FRAME_MS = 20L
 private const val HEARTBEAT_MS = 2000L
 
 /** One simulated phone running a real [MeshRouter] over a [SimNetwork] node. */
-private class Rider(private val net: SimNetwork, val id: PeerId, val sender: Int) : MeshListener {
+private class Rider(
+    private val net: SimNetwork,
+    val id: PeerId,
+    val sender: Int,
+    private val wallClock: Clock = net,
+) : MeshListener {
     val voice = mutableListOf<VoiceFrame>()
     val heartbeatDistance = HashMap<Int, Int>()
     var router = newRouter(bootId = 1, seed = sender.toLong())
@@ -46,7 +52,7 @@ private class Rider(private val net: SimNetwork, val id: PeerId, val sender: Int
     override fun onSenderIdCollision() = Unit
 
     private fun newRouter(bootId: Long, seed: Long) =
-        MeshRouter(net.node(id), GroupKeys.derive(SECRET), sender, bootId, Random(seed), this)
+        MeshRouter(net.node(id), GroupKeys.derive(SECRET), sender, bootId, wallClock, Random(seed), this)
 }
 
 /** Records every raw packet a node receives, like an eavesdropper inside the radio mesh. */
@@ -207,5 +213,20 @@ class MeshSimTest {
         assertEquals(n2Before, n2.voice.size, "relay n2 rejected every replayed frame")
         assertEquals(n3Before, n3.voice.size, "nothing replayed reached n3")
         assertEquals(n2Delivered, n2.router.stats.delivered, "no replayed voice or control accepted")
+    }
+
+    @Test
+    fun `control messages from a clock far in the past are rejected`() {
+        val stale = Rider(net, "old", sender = 300, wallClock = { net.nowMs() - MeshRouter.MAX_CLOCK_SKEW_MS - 1 })
+        val fresh = Rider(net, "new", sender = 301)
+        net.connect("old", "new")
+        stale.router.start()
+        fresh.router.start()
+
+        stale.heartbeat()
+        net.advanceBy(100)
+
+        assertTrue(stale.sender !in fresh.heartbeatDistance)
+        assertEquals(1L, fresh.router.stats.rejected)
     }
 }

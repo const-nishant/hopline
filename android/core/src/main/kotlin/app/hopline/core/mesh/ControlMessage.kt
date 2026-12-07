@@ -29,10 +29,10 @@ sealed interface ControlMessage {
 }
 
 /**
- * The decrypted control payload: who sent it in which boot, and its position in that boot's
- * monotonic counter, used for replay protection.
+ * The decrypted control payload: which boot of the sender produced it, its position in that boot's
+ * monotonic counter, and the sender's wall-clock time. All three serve replay protection.
  */
-data class ControlEnvelope(val bootId: Long, val counter: Long, val message: ControlMessage)
+data class ControlEnvelope(val bootId: Long, val counter: Long, val sentAtMs: Long, val message: ControlMessage)
 
 /** Binary encoding of [ControlEnvelope]. */
 object ControlCodec {
@@ -47,6 +47,7 @@ object ControlCodec {
         buf.put(typeOf(envelope.message).toByte())
         buf.putLong(envelope.bootId)
         buf.putInt(envelope.counter.toInt())
+        buf.putLong(envelope.sentAtMs)
         when (val m = envelope.message) {
             is ControlMessage.Heartbeat -> putHeartbeat(buf, m)
             is ControlMessage.Ping -> buf.putInt(m.token)
@@ -62,13 +63,14 @@ object ControlCodec {
             val type = buf.get().toInt()
             val bootId = buf.getLong()
             val counter = buf.getInt().toLong() and 0xFFFF_FFFFL
+            val sentAtMs = buf.getLong()
             val message = when (type) {
                 TYPE_HEARTBEAT -> getHeartbeat(buf)
                 TYPE_PING -> ControlMessage.Ping(buf.getInt())
                 TYPE_PONG -> ControlMessage.Pong(buf.getInt())
                 else -> null
             }
-            message?.let { ControlEnvelope(bootId, counter, it) }
+            message?.let { ControlEnvelope(bootId, counter, sentAtMs, it) }
         } catch (_: BufferUnderflowException) {
             null
         }

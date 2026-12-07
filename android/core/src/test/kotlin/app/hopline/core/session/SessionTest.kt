@@ -123,7 +123,7 @@ class SessionSimTest {
     private fun rider(id: String, sender: Int): Rider {
         val events = Events()
         val identity = SessionIdentity(id, secret, sender, bootId = 1000L + sender)
-        val session = Session(net.node(id), identity, FakeCodec(), net, Random(sender.toLong()), { 80 }, events)
+        val session = Session(net.node(id), identity, FakeCodec(), net, net, Random(sender.toLong()), { 80 }, events)
         return Rider(session, events)
     }
 
