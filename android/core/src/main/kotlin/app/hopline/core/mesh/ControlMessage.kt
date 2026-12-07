@@ -18,7 +18,6 @@ sealed interface ControlMessage {
         val epochs: EpochPair,
         val name: String,
         val batteryPct: Int,
-        val talking: Boolean,
         val lossReports: List<LossReport>,
     ) : ControlMessage
 
@@ -85,7 +84,6 @@ object ControlCodec {
         buf.putLong(m.epochs.slot1)
         buf.put(m.epochs.current.toByte())
         buf.put(m.batteryPct.coerceIn(0, 255).toByte())
-        buf.put(if (m.talking) 1 else 0)
         val name = truncateUtf8(m.name, MAX_NAME_BYTES)
         buf.put(name.size.toByte())
         buf.put(name)
@@ -101,7 +99,6 @@ object ControlCodec {
         val epochs = EpochPair(buf.getLong(), buf.getLong(), buf.get().toInt())
         if (epochs.current !in 0..1) return null
         val battery = buf.get().toInt() and 0xFF
-        val talking = buf.get().toInt() != 0
         val nameLen = buf.get().toInt() and 0xFF
         if (nameLen > MAX_NAME_BYTES) return null
         val name = ByteArray(nameLen).also { buf.get(it) }.decodeToString()
@@ -110,7 +107,7 @@ object ControlCodec {
         val reports = List(count) {
             LossReport(buf.getShort().toInt() and 0xFFFF, buf.get().toInt() and 0xFF)
         }
-        return ControlMessage.Heartbeat(epochs, name, battery, talking, reports)
+        return ControlMessage.Heartbeat(epochs, name, battery, reports)
     }
 
     /** UTF-8 encodes [s], cutting at a character boundary so the result fits in [max] bytes. */

@@ -1,4 +1,4 @@
-package app.hopline.hopline
+package app.hopline
 
 import io.flutter.embedding.android.FlutterActivity
 

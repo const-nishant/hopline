@@ -9,7 +9,6 @@ class ControlCodecTest {
         epochs = EpochPair(-5, Long.MAX_VALUE, 1),
         name = "Asha",
         batteryPct = 77,
-        talking = true,
         lossReports = listOf(LossReport(0xFFFE, 12), LossReport(3, 0)),
     )
 

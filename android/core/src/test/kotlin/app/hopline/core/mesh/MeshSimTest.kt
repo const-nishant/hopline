@@ -27,7 +27,7 @@ private class Rider(private val net: SimNetwork, val id: PeerId, val sender: Int
         router.start()
     }
 
-    fun heartbeat() = router.broadcast(ControlMessage.Heartbeat(router.epochs, id, 90, false, emptyList()))
+    fun heartbeat() = router.broadcast(ControlMessage.Heartbeat(router.epochs, id, 90, emptyList()))
 
     fun heardFrom(other: Rider) = voice.filter { it.sender == other.sender }
 

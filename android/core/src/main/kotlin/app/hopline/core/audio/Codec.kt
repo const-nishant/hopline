@@ -1,0 +1,38 @@
+package app.hopline.core.audio
+
+/** PCM format shared by capture, codec and playout: 16 kHz mono 16-bit, 20 ms frames. */
+object AudioFormat {
+    const val SAMPLE_RATE = 16_000
+    const val FRAME_MS = 20
+    const val FRAME_SAMPLES = SAMPLE_RATE * FRAME_MS / 1000
+    const val HIGH_BITRATE = 16_000
+    const val LOW_BITRATE = 8_000
+}
+
+/** Encodes 20 ms PCM frames. Confined to the capture thread. */
+interface VoiceEncoder : AutoCloseable {
+    fun encode(pcm: ShortArray): ByteArray
+
+    fun setBitrate(bitsPerSecond: Int)
+
+    /** Tells the encoder how much loss to protect against with in-band FEC. */
+    fun setExpectedLossPct(percent: Int)
+}
+
+/** Decodes one sender's stream; keeps state between frames for concealment. */
+interface VoiceDecoder : AutoCloseable {
+    fun decode(packet: ByteArray): ShortArray
+
+    /** Recovers the frame before [nextPacket] from the forward error correction data in it. */
+    fun decodeFec(nextPacket: ByteArray): ShortArray
+
+    /** Synthesises a replacement for a lost frame (packet-loss concealment). */
+    fun conceal(): ShortArray
+}
+
+/** Creates codec instances; one decoder per remote talker. */
+interface CodecFactory {
+    fun encoder(): VoiceEncoder
+
+    fun decoder(): VoiceDecoder
+}
