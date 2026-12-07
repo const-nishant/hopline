@@ -1,17 +1,151 @@
-# hopline
+# Hopline
 
-A new Flutter project.
+Offline group voice intercom for motorcycle riders. Phones talk to each other directly over
+Bluetooth and Wi-Fi (Google Nearby Connections) and relay each other's voice, so a rider at the back
+of the group can hear the leader through the phones in between. No internet, no servers, no accounts.
 
-## Getting Started
+- Android 8.0 (API 26) to Android 17 (API 37). Built with compileSdk 37, targetSdk 36.
+- Create a group, show its QR code, and other riders scan it to join. The QR holds the group key.
+- Voice is Opus at 16 kbps (8 kbps on bad links), end-to-end encrypted with AES-GCM, and flooded
+  through up to 4 relays.
+- Voice-activated or push-to-talk; Bluetooth headsets are used automatically.
 
-This project is a starting point for a Flutter application.
+Known limits and risks are in [LIMITS.md](LIMITS.md). Read it before relying on this on a ride.
 
-A few resources to get you started if this is your first Flutter project:
+## Build
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Requirements:
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+| Tool | Version used |
+|---|---|
+| Flutter / Dart | 3.47.5 / 3.13.4 |
+| JDK | 21 (`flutter config --jdk-dir` or `JAVA_HOME`) |
+| Android SDK platform | 37 (compile), build-tools from Android Gradle Plugin 9.1.0 |
+| Android NDK | 28.2.13676358 |
+| CMake | 3.22.1 (from the SDK manager) |
+
+```sh
+flutter pub get
+flutter build apk            # release APK in build/app/outputs/flutter-apk/app-release.apk
+```
+
+The first build needs internet once: CMake downloads libopus 1.6.1 from downloads.xiph.org and
+checks it against a pinned SHA-256 before building it. Later builds reuse `build/third_party`.
+
+The release APK is signed with the debug key so it installs for testing. Replace the signing config
+in `android/app/build.gradle.kts` before distributing it.
+
+### Tests
+
+```sh
+flutter analyze && flutter test                      # Dart: invite codec, status parsing, permissions, ride screen
+cd android
+JAVA_HOME=/usr/lib/jvm/java-21-openjdk ./gradlew :core:test   # packet codec, crypto, dedup, hop limits, mesh on simulated networks
+./gradlew :app:connectedDebugAndroidTest              # Opus round trip on a connected phone
+```
+
+If the system `java` is newer than 21, point `JAVA_HOME` at a JDK 21 for direct Gradle runs, as above.
+
+The `:core` module is plain Kotlin with no Android dependencies. Its mesh tests run on `SimNetwork`:
+a 5-node chain, a node beyond the hop limit, lossy links, a full mesh at 20% loss, a relay dropping
+and returning, replay rejection after a restart, and the clock-skew check.
+
+## Code layout
+
+```
+lib/                         Flutter UI (Riverpod)
+  core/bridge/               MethodChannel/EventChannel client and status model
+  features/group/            create / join by QR, invite format
+  features/ride/             ride screen, talk button, rider list, banners
+  features/permissions/      runtime permissions per Android version
+android/core/                pure Kotlin: transport interface + simulator, packet codec, crypto,
+                             mesh router, voice gate, jitter buffer, mixer, session, rider table
+android/app/src/main/
+  cpp/                       libopus build (CMake) and JNI wrapper
+  kotlin/app/hopline/        audio engine and routing, Nearby transport, foreground service,
+                             metrics log, Flutter bridge
+```
+
+## Permissions
+
+| Permission | Android versions | Why |
+|---|---|---|
+| Microphone (`RECORD_AUDIO`) | all | capture voice |
+| Location (`ACCESS_COARSE/FINE_LOCATION`) | 8 – 12L (API 26–32) | Nearby needs it to scan for Bluetooth/Wi-Fi peers. Location services must also be switched on. Hopline never reads your location. |
+| Nearby devices (`BLUETOOTH_SCAN/ADVERTISE/CONNECT`) | 12+ (API 31+) | find and connect to other riders' phones |
+| Nearby Wi-Fi devices (`NEARBY_WIFI_DEVICES`) | 13+ (API 33+) | Wi-Fi links between phones |
+| Notifications (`POST_NOTIFICATIONS`) | 13+ (API 33+), optional | the ride notification with Mute and Leave buttons |
+| Install-time: foreground service (microphone, connected device), wake lock, modify audio settings, Bluetooth/Wi-Fi state, change network state | — | keep the ride running with the screen off and route audio to a headset |
+
+The app asks for these when you start or join a ride. If one is refused permanently, the error
+offers a button to open the app's settings.
+
+## Phone setup (do this on every phone)
+
+1. Turn on **Bluetooth**, **Wi-Fi** (no network needed, just the radio) and, on Android 12L or
+   older, **Location**.
+2. Turn on **automatic date and time**. Phones whose clocks differ by more than 5 minutes ignore
+   each other (anti-replay protection). The ride screen shows an amber warning when this happens.
+3. Exempt Hopline from battery optimisation (Settings → Apps → Hopline → Battery → Unrestricted).
+   On Xiaomi/MIUI also enable **Autostart** and lock the app in recents; Samsung: add it to
+   "Never sleeping apps".
+4. Xiaomi only: to install from a computer, enable Developer options → **Install via USB**.
+5. Google Play services must be installed and up to date.
+
+## Reading the logs
+
+Each ride writes two CSV files on the phone:
+
+```sh
+adb pull /sdcard/Android/data/app.hopline/files/logs/ ./hopline-logs
+```
+
+- `latency-<time>.csv`, every 10 s: frames sent, capture-to-send time, jitter buffer depth, audio
+  output buffer, hop count of the current talker, neighbour round-trip time, and
+  `estimated_mouth_to_ear_ms`. The estimate adds the measured local stages to half the round-trip
+  per hop; it does not include the far phone's capture path or the Bluetooth headset's own delay.
+- `battery-<time>.csv`, every minute: battery level and charge counter. The last row has
+  `drain_pct_per_hour` for the whole ride.
+
+To measure true mouth-to-ear latency, use a **clap test**: put two phones side by side, record both
+with a third device (a video at 240 fps is best), clap next to phone A, and measure the gap between
+the clap and the click from phone B's speaker. Repeat with 1, 2 and 3 relays in between.
+
+## Three-phone test checklist
+
+Use phones A, B and C. Run the phone setup above on all three. Record the Android version of each.
+
+**Joining**
+- [ ] A: enter a name, Create group, Start ride. The notification "Riding with …" appears.
+- [ ] B and C: enter names, Join by QR, scan A's code. Within ~15 s every phone lists the other two
+      as *direct*.
+- [ ] A scanned code from another app (any non-Hopline QR) is rejected with a message.
+- [ ] Leave on B, then rejoin with the *Rejoin* card on the home screen without scanning.
+
+**Voice**
+- [ ] Voice mode: speak on A; B and C hear it, A's button turns green ("Talking"), and A's rider tile
+      shows the talking icon on B and C. Silence sends nothing (the button returns to "Mic live").
+- [ ] Two people talk at once; both are heard mixed.
+- [ ] Push-to-talk mode: only audio while the button is held is sent.
+- [ ] Mute from the notification on a locked phone; unmute again.
+- [ ] Bluetooth headset/helmet unit: connect it before and during a ride. The strip shows
+      `audio: bluetooth` and audio moves to it. Disconnect it and audio returns to the speaker.
+
+**Relay (needs space)**
+- [ ] Walk A and C apart until they lose each other, with B halfway. A and C should show each other
+      as *2 hops* and still hear each other through B.
+- [ ] B leaves the ride: within ~10 s A and C show "Rider lost" (red banner, haptic) for each other
+      and for B. B rejoins: "… is back" and the relay resumes.
+
+**Resilience**
+- [ ] Lock all screens for 10 minutes while talking now and then; voice keeps working.
+- [ ] Turn Bluetooth off and on again on B; it reconnects by itself.
+- [ ] Set C's clock 10 minutes ahead manually: A and B show the clock warning and C drops out.
+      Restore automatic time and C rejoins.
+
+**Measurements**
+- [ ] Clap test with 0, 1 and 2 relays; compare with `estimated_mouth_to_ear_ms`.
+- [ ] One hour ride (or walk) with the screen off; note `drain_pct_per_hour` on each phone.
+- [ ] Note the bitrate on the ride strip at the edge of range (16 → 8 kbps when loss is high).
+
+Report the Android version, phone model and log files with any failure.

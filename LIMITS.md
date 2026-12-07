@@ -1,0 +1,57 @@
+# Known limits and risks
+
+## Range, latency and capacity
+- **Nearby Connections decides the radio.** `P2P_CLUSTER` starts on Bluetooth and may move to
+  Wi-Fi. Bluetooth Classic range on a moving bike is often 10–30 m. Plan on riders staying close,
+  with relays filling the gaps.
+- **About 3–4 links per phone.** Hopline caps direct links at 4. Larger groups depend on relaying.
+- **Latency grows with hops.** Each hop adds radio delay (roughly 30–100 ms on Bluetooth, not yet
+  measured on devices) plus the 60–100 ms jitter buffer at the listener. Four hops can exceed
+  300 ms. Use the clap test in the README to measure it.
+- **Hop limit 4.** A rider more than 4 relays away from a speaker does not hear them.
+- **At most 3 talkers are mixed** at once; a fourth waits until one stops.
+- **No RSSI.** Nearby does not expose signal strength, so the signal bars show how many recent
+  heartbeats arrived, and the round-trip time is shown only for direct links.
+
+## Audio
+- **Bluetooth headsets use SCO/LE audio voice profiles** (8–16 kHz). Some helmet units run their
+  own intercom and may refuse the phone's call audio while it is active.
+- **Voice activation is unreliable in wind.** Push-to-talk is the safer default on the road.
+- **Mouth-to-ear latency in the logs is an estimate**: local stages measured, radio delay taken as
+  half the round trip per hop. It omits the speaker's capture path and headset delay.
+
+## Platform
+- **Requires Google Play services** (Nearby Connections). Phones without it cannot join.
+- **Wi-Fi Aware and BLE Coded PHY are only detected** and shown on the home screen. They are not
+  used as transports yet.
+- **Aggressive battery managers** (Xiaomi, Samsung, Huawei, Oppo and others) can kill the ride
+  service when the screen is off unless the app is exempted. The service does not restart itself
+  after being killed. Android 14+ does not allow a background restart of a microphone service.
+- **Tested hardware:** one Redmi Note 7S on Android 10, single phone only (service, audio
+  pipeline, Opus round trip, UI). Other Android versions were checked against the SDK's API
+  levels and permission rules but not run. Multi-phone behaviour has only been tested in the
+  simulator.
+- **Android 17 target behaviour is not opted in** (targetSdk 36). Moving to targetSdk 37 will need
+  the new local-network permission to be checked against Nearby's Wi-Fi paths.
+- **Release builds are signed with the debug key.**
+
+## Security
+- **The QR code is the key.** Anyone who sees or photographs it can listen and talk for as long
+  as the group exists. There is no revocation or forward secrecy; make a new group to change keys.
+- **The group key is stored unencrypted** in the app's private storage for one-tap rejoin
+  ("Forget" on the home screen deletes it).
+- **Group sessions can be linked.** The 8-byte group tag is advertised over the air so phones can
+  find each other; someone recording the radio can tell when the same group meets again, though
+  not what is said.
+- **Hop counts are not authenticated** (relays must change them). A group member on the path can
+  shorten how far a packet travels; an outsider cannot.
+- **Clocks must agree within ±5 minutes.** Control messages carry a timestamp to stop replays from
+  an earlier ride. A phone with a badly wrong clock is ignored (the ride screen shows a warning).
+- **Replay at join.** When a phone first hears a rider, frames up to 64 sequence numbers old can be
+  accepted once; after that the replay window is strict.
+- **Voice from a new rider can be lost for up to 2 s** until their first heartbeat announces the
+  key epoch.
+- **Sender-id collisions** (two phones picking the same random 16-bit id: about 1 in 11,000
+  rides for a group of 4, 1 in 1,500 for 10) are detected and the phone picks a new id, showing a short-lived duplicate rider.
+- **Rider distance** shows the hop count of the first copy of a heartbeat to arrive, which is
+  usually but not always the shortest path.
