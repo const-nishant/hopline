@@ -51,6 +51,13 @@
 - **Direction arrows are approximate.** While moving faster than about 10 km/h the arrow follows
   the GPS course; when slower it uses the compass, which a motorcycle's engine and frame can throw
   off by tens of degrees. With no heading at all, a compass point (e.g. "NE") is shown instead.
+- **Xiaomi/MIUI may stop GPS while the screen is off.** On a Redmi Note 7S (Android 10), MIUI
+  removed Hopline's GPS request about a minute after the screen locked and restored it when the
+  screen woke, even though the request ran under a location foreground service; adding Hopline to
+  Android's battery whitelist did not prevent it. This was seen indoors without a GPS fix; whether
+  MIUI does the same while fixes are arriving, or when MIUI's own *Battery saver → No restrictions*
+  is set for Hopline, is untested. Riders then see that phone's position go stale (greyed after a
+  minute). Voice and help calls are not affected. Other OEM battery managers may behave similarly.
 - **Location needs Precise permission and Location switched on.** Hopline uses the phone's GPS
   directly, not Google's location service, so a first fix can take a minute outdoors.
 

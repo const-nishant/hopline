@@ -188,7 +188,9 @@ Use phones A, B and C. Run the phone setup above on all three. Record the Androi
 - [ ] Turn on *Share my location* on A and B (ride settings) and allow precise location. Once both
       have a GPS fix, each shows the other's distance and an arrow. Walk apart: the distance grows.
       Turn and face each other: the arrow points ahead.
-- [ ] Lock A's screen for 5 minutes while walking: B still sees A's distance update.
+- [ ] Lock A's screen for 5 minutes while walking: B still sees A's distance update. On Xiaomi,
+      repeat with *Battery saver → No restrictions* set for Hopline and note which setting keeps
+      positions updating (see LIMITS.md).
 - [ ] On A: *Send a signal* → hold *Hold to call riders for help*. B hears "A needs help, … metres to
       the …", sees a red banner and a heads-up notification. A taps *I'm OK*: B hears "A is OK"
       and the banner goes.
