@@ -36,6 +36,8 @@ data class SessionSnapshot(
     val riders: List<RiderSnapshot>,
     val bitrate: Int,
     val relayed: Long,
+    /** Recent clock difference to a rider whose messages had to be dropped, or null. */
+    val clockSkewMs: Long?,
 )
 
 /**
@@ -68,6 +70,8 @@ class Session(
     private var knownNeighbours: Set<PeerId> = emptySet()
     private var worstLossAboutMe: Int? = null
     private var linkState = LinkState.IDLE
+    private var lastSkewMs = 0L
+    private var lastSkewAt: Long? = null
 
     fun start() = router.start()
 
@@ -96,6 +100,7 @@ class Session(
         riders = riders.snapshot(clock.nowMs()),
         bitrate = bitrate.bitrate,
         relayed = router.stats.relayed,
+        clockSkewMs = lastSkewAt?.takeIf { clock.nowMs() - it < SKEW_WARNING_MS }?.let { lastSkewMs },
     )
 
     override fun onVoice(frame: VoiceFrame) {
@@ -122,6 +127,11 @@ class Session(
 
     override fun onLinkStateChanged(state: LinkState) {
         linkState = state
+    }
+
+    override fun onClockSkew(sender: Int, skewMs: Long) {
+        lastSkewMs = skewMs
+        lastSkewAt = clock.nowMs()
     }
 
     override fun onSenderIdCollision() {
@@ -159,5 +169,6 @@ class Session(
     companion object {
         const val HEARTBEAT_INTERVAL_MS = 2_000L
         private const val PING_TIMEOUT_MS = 5_000L
+        private const val SKEW_WARNING_MS = 10_000L
     }
 }

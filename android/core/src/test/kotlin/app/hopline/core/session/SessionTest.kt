@@ -179,6 +179,25 @@ class SessionSimTest {
     }
 
     @Test
+    fun `a rider with a wrong clock produces a skew warning instead of silence`() {
+        val skewed = Session(
+            net.node("late"), SessionIdentity("late", secret, 9, 9), FakeCodec(), net,
+            { net.nowMs() - 20 * 60_000 }, Random(9), { 50 }, Events(),
+        )
+        val me = rider("me", 1)
+        net.connect("late", "me")
+        skewed.start()
+        me.session.start()
+        net.schedule(0) { skewed.periodic() }
+        net.advanceBy(1_000)
+
+        assertEquals(-20 * 60_000L - LinkProfile().delayMs, me.session.snapshot().clockSkewMs)
+        assertTrue(me.session.snapshot().riders.isEmpty())
+        net.advanceBy(11_000)
+        assertNull(me.session.snapshot().clockSkewMs, "warning clears once the skewed messages stop")
+    }
+
+    @Test
     fun `direct neighbours get a round trip time`() {
         val riders = listOf(rider("a", 1), rider("b", 2))
         net.connect("a", "b", LinkProfile(delayMs = 40))

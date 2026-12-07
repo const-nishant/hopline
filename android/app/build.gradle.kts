@@ -6,7 +6,8 @@ plugins {
 
 android {
     namespace = "app.hopline"
-    compileSdk = flutter.compileSdkVersion
+    // 37 (Android 17) because permission_handler_android 14 requires it; targetSdk stays 36.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

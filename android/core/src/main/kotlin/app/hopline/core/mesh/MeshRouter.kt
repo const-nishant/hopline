@@ -38,6 +38,9 @@ interface MeshListener {
 
     /** Another rider uses this phone's sender id; the session should pick a new one. */
     fun onSenderIdCollision()
+
+    /** A control message was dropped because its sender's clock is [skewMs] away from ours. */
+    fun onClockSkew(sender: Int, skewMs: Long)
 }
 
 /** Counters for diagnostics; only touched on the router's thread. */
@@ -175,8 +178,10 @@ class MeshRouter(
             if (envelope.bootId != bootId && h.sender == senderId) listener.onSenderIdCollision()
             return
         }
-        if (abs(wallClock.nowMs() - envelope.sentAtMs) > MAX_CLOCK_SKEW_MS) {
+        val skew = envelope.sentAtMs - wallClock.nowMs()
+        if (abs(skew) > MAX_CLOCK_SKEW_MS) {
             stats.rejected++
+            listener.onClockSkew(h.sender, skew)
             return
         }
         val key = ControlKey(h.sender, envelope.bootId, envelope.counter)

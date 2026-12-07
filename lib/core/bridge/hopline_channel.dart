@@ -1,0 +1,71 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/group/group_invite.dart';
+import 'ride_status.dart';
+
+/// The last group joined, kept by the native side for one-tap rejoin.
+class SavedGroup {
+  const SavedGroup({required this.invite, required this.riderName});
+
+  final GroupInvite invite;
+  final String riderName;
+}
+
+/// Commands to, and events from, the native ride service.
+class HoplineChannel {
+  const HoplineChannel();
+
+  static const _control = MethodChannel('app.hopline/control');
+  static const _status = EventChannel('app.hopline/status');
+
+  /// Every status, alert and error event; the latest status is replayed on subscribe.
+  Stream<RideEvent> events() =>
+      _status.receiveBroadcastStream().map(RideEvent.fromMap);
+
+  Future<Capabilities> capabilities() async => Capabilities.fromMap(
+    await _control.invokeMapMethod<Object?, Object?>('capabilities') ?? {},
+  );
+
+  Future<SavedGroup?> lastGroup() async {
+    final m = await _control.invokeMapMethod<Object?, Object?>('lastGroup');
+    final secret = m?['secret'];
+    if (m == null ||
+        secret is! Uint8List ||
+        secret.length != GroupInvite.secretLength) {
+      return null;
+    }
+    final invite = GroupInvite(
+      secret: secret,
+      groupName: '${m['groupName'] ?? ''}',
+    );
+    return SavedGroup(invite: invite, riderName: '${m['riderName'] ?? ''}');
+  }
+
+  Future<void> startRide(GroupInvite invite, String riderName) =>
+      _control.invokeMethod<void>('startRide', {
+        'secret': invite.secret,
+        'groupName': invite.groupName,
+        'riderName': riderName,
+      });
+
+  Future<void> stopRide() => _control.invokeMethod<void>('stopRide');
+
+  Future<void> forgetGroup() => _control.invokeMethod<void>('forgetGroup');
+
+  Future<TalkMode> talkMode() async =>
+      TalkMode.fromWire(await _control.invokeMethod<String>('talkMode'));
+
+  Future<void> setTalkMode(TalkMode mode) =>
+      _control.invokeMethod<void>('setTalkMode', {'mode': mode.wire});
+
+  Future<void> setPushToTalk({required bool held}) =>
+      _control.invokeMethod<void>('setPushToTalk', {'held': held});
+
+  Future<void> setMuted({required bool muted}) =>
+      _control.invokeMethod<void>('setMuted', {'muted': muted});
+}
+
+final hoplineChannelProvider = Provider<HoplineChannel>(
+  (ref) => const HoplineChannel(),
+);

@@ -25,6 +25,7 @@ private class Rider(
 ) : MeshListener {
     val voice = mutableListOf<VoiceFrame>()
     val heartbeatDistance = HashMap<Int, Int>()
+    val skews = mutableListOf<Long>()
     var router = newRouter(bootId = 1, seed = sender.toLong())
 
     fun restart(bootId: Long) {
@@ -50,6 +51,10 @@ private class Rider(
     override fun onLinkStateChanged(state: LinkState) = Unit
 
     override fun onSenderIdCollision() = Unit
+
+    override fun onClockSkew(sender: Int, skewMs: Long) {
+        skews += skewMs
+    }
 
     private fun newRouter(bootId: Long, seed: Long) =
         MeshRouter(net.node(id), GroupKeys.derive(SECRET), sender, bootId, wallClock, Random(seed), this)
@@ -228,5 +233,6 @@ class MeshSimTest {
 
         assertTrue(stale.sender !in fresh.heartbeatDistance)
         assertEquals(1L, fresh.router.stats.rejected)
+        assertEquals(listOf(-MeshRouter.MAX_CLOCK_SKEW_MS - 1 - LinkProfile().delayMs), fresh.skews, "skew (plus transit) reported for the UI")
     }
 }
