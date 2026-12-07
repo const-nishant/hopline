@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
 import app.hopline.core.audio.TalkMode
+import app.hopline.core.session.GroupSignal
 import app.hopline.nearby.TransportCapabilities
 import app.hopline.service.GroupConfig
 import app.hopline.service.HoplineService
@@ -54,6 +55,19 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
                 HoplineService.controller?.setPushToTalk(call.argument<Boolean>("held") == true)
                 result.success(null)
             }
+            "sendSignal" -> sendSignal(call, result)
+            "setSpokenAlerts" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                prefs.spokenAlerts = enabled
+                HoplineService.controller?.setSpokenAlerts(enabled)
+                result.success(null)
+            }
+            "setHelmetButton" -> {
+                val enabled = call.argument<Boolean>("enabled") == true
+                prefs.helmetButton = enabled
+                HoplineService.controller?.setHelmetButton(enabled)
+                result.success(null)
+            }
             "setMuted" -> {
                 HoplineService.controller?.setMuted(call.argument<Boolean>("muted") == true)
                 result.success(null)
@@ -81,6 +95,14 @@ class HoplineBridge(private val context: Context, messenger: BinaryMessenger) :
         }
         prefs.lastGroup = group
         HoplineService.start(context, group)
+        result.success(null)
+    }
+
+    private fun sendSignal(call: MethodCall, result: MethodChannel.Result) {
+        val signal = GroupSignal.fromCode(call.argument<Int>("code") ?: 0)
+            ?: return result.error("bad_signal", "unknown signal", null)
+        val ride = HoplineService.controller ?: return result.error("no_ride", "no ride is running", null)
+        ride.sendSignal(signal)
         result.success(null)
     }
 

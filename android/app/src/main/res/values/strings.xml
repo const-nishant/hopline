@@ -3,6 +3,16 @@
     <string name="ride_channel">Active ride</string>
     <string name="ride_notification_title">Riding with %1$s</string>
     <string name="ride_notification_text">Intercom is on</string>
-    <string name="action_mute">Mute on/off</string>
+    <string name="ride_state_muted">Microphone muted</string>
+    <string name="ride_state_talking">Talking to the group</string>
+    <string name="ride_state_listening">Listening</string>
+    <string name="action_mute">Mute</string>
+    <string name="action_unmute">Unmute</string>
+    <string name="action_talk">Talk</string>
+    <string name="action_stop_talking">Stop talking</string>
+    <string name="tile_label">Hopline mic</string>
+    <string name="tile_live">On</string>
+    <string name="tile_muted">Muted</string>
+    <string name="tile_no_ride">No ride</string>
     <string name="action_leave">Leave</string>
 </resources>

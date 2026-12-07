@@ -9,6 +9,11 @@ of the group can hear the leader through the phones in between. No internet, no 
 - Voice is Opus at 16 kbps (8 kbps on bad links), end-to-end encrypted with AES-GCM, and flooded
   through up to 4 relays.
 - Voice-activated or push-to-talk; Bluetooth headsets are used automatically.
+- Lost riders and one-tap group signals (stop, fuel, regroup, hazard, slow down, all good) are
+  spoken through the headset. Music from other apps is lowered while riders talk.
+- Mute from the notification or a Quick Settings tile (**Hopline mic**); in push-to-talk mode the
+  notification has a Talk button. The headset play/pause button can talk or mute (experimental,
+  off by default, in the ride settings).
 
 Known limits and risks are in [LIMITS.md](LIMITS.md). Read it before relying on this on a ride.
 
@@ -156,9 +161,23 @@ Use phones A, B and C. Run the phone setup above on all three. Record the Androi
       shows the talking icon on B and C. Silence sends nothing (the button returns to "Mic live").
 - [ ] Two people talk at once; both are heard mixed.
 - [ ] Push-to-talk mode: only audio while the button is held is sent.
-- [ ] Mute from the notification on a locked phone; unmute again.
+- [ ] Mute from the notification on a locked phone; unmute again. Add the **Hopline mic** tile to
+      Quick Settings and mute/unmute from it; the notification follows.
+- [ ] Push-to-talk mode on a locked phone: the notification's Talk button transmits until
+      Stop talking is pressed.
 - [ ] Bluetooth headset/helmet unit: connect it before and during a ride. The strip shows
       `audio: bluetooth` and audio moves to it. Disconnect it and audio returns to the speaker.
+
+**Alerts and music**
+- [ ] A sends each signal from *Send a signal*. B and C hear "A: regroup" and so on, see it on screen
+      and feel a vibration. A sees "Sent …" and hears nothing back.
+- [ ] Turn off *Spoken alerts* on B (ride settings): B chimes instead of speaking.
+- [ ] Play music on B (Spotify, YouTube Music…) during the ride: it dips while A talks or an alert
+      is spoken and comes back after. Note whether the music also moves to the helmet, gets quieter
+      overall or stops: this varies by phone and headset.
+- [ ] Turn on *Helmet button* on B, then press the headset's play/pause (or call) button: B mutes in
+      voice mode (falling tone) and unmutes (rising tone), or talks in push-to-talk mode. Note the
+      headset model either way. Start a music app afterwards: it takes the button back.
 
 **Relay (needs space)**
 - [ ] Walk A and C apart until they lose each other, with B halfway. A and C should show each other

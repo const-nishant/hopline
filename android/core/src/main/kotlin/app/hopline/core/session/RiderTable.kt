@@ -66,6 +66,9 @@ class RiderTable(
         r.lastHeard = nowMs
     }
 
+    /** The rider's announced name, or null before their first heartbeat. */
+    fun nameOf(sender: Int): String? = riders[sender]?.name
+
     fun onRtt(sender: Int, rttMs: Long) {
         riders[sender]?.rttMs = rttMs
     }

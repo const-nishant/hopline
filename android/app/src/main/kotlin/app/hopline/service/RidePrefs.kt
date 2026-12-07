@@ -63,6 +63,16 @@ class RidePrefs(context: Context) {
             }.apply()
         }
 
+    /** Speak alerts and signals; when off they only chime. */
+    var spokenAlerts: Boolean
+        get() = prefs.getBoolean(KEY_SPOKEN, true)
+        set(value) = prefs.edit().putBoolean(KEY_SPOKEN, value).apply()
+
+    /** Use the headset's media button to talk or mute; experimental, so off until chosen. */
+    var helmetButton: Boolean
+        get() = prefs.getBoolean(KEY_HELMET, false)
+        set(value) = prefs.edit().putBoolean(KEY_HELMET, value).apply()
+
     var talkMode: TalkMode
         get() = TalkMode.entries.firstOrNull { it.name == prefs.getString(KEY_MODE, null) } ?: TalkMode.VOICE_ACTIVATED
         set(value) = prefs.edit().putString(KEY_MODE, value.name).apply()
@@ -84,5 +94,7 @@ class RidePrefs(context: Context) {
         const val KEY_RIDER = "rider_name"
         const val KEY_MODE = "talk_mode"
         const val KEY_BOOT = "boot_id"
+        const val KEY_SPOKEN = "spoken_alerts"
+        const val KEY_HELMET = "helmet_button"
     }
 }

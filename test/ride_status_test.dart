@@ -17,6 +17,8 @@ void main() {
       'bitrate': 16000,
       'clockSkewMinutes': -20,
       'foreignVersion': 1,
+      'spokenAlerts': false,
+      'helmetButton': true,
       'riders': [
         {
           'id': 7,
@@ -49,6 +51,8 @@ void main() {
     expect(status.lostRiders.single.name, 'Meera');
     expect(status.clockSkewMinutes, -20);
     expect(status.foreignVersion, 1);
+    expect(status.spokenAlerts, isFalse);
+    expect(status.helmetButton, isTrue);
   });
 
   test('a stopped service parses as idle', () {
@@ -64,8 +68,22 @@ void main() {
       'type': 'alert',
       'kind': 'lost',
       'name': 'Ravi',
+      'text': 'Ravi is out of range',
     });
-    expect(lost, isA<AlertEvent>().having((a) => a.lost, 'lost', isTrue));
+    expect(
+      lost,
+      isA<AlertEvent>()
+          .having((a) => a.kind, 'kind', AlertKind.lost)
+          .having((a) => a.text, 'text', 'Ravi is out of range')
+          .having((a) => a.urgent, 'urgent', isTrue),
+    );
+    final back = RideEvent.fromMap(<Object?, Object?>{
+      'type': 'alert',
+      'kind': 'returned',
+      'name': 'Ravi',
+      'text': 'Ravi is back',
+    });
+    expect((back as AlertEvent).urgent, isFalse);
     expect(
       RideEvent.fromMap(<Object?, Object?>{'type': 'error', 'message': 'x'}),
       isA<ErrorEvent>(),

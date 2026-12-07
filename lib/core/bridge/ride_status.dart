@@ -71,6 +71,8 @@ class RideStatus {
     this.riders = const [],
     this.clockSkewMinutes,
     this.foreignVersion,
+    this.spokenAlerts = true,
+    this.helmetButton = false,
   });
 
   factory RideStatus.fromMap(Map<Object?, Object?> m) {
@@ -88,6 +90,8 @@ class RideStatus {
       pushToTalk: m['pushToTalk'] == true,
       route: _string(m['route']),
       bitrate: _int(m['bitrate']),
+      spokenAlerts: m['spokenAlerts'] != false,
+      helmetButton: m['helmetButton'] == true,
       foreignVersion: m['foreignVersion'] is int
           ? m['foreignVersion'] as int
           : null,
@@ -129,6 +133,12 @@ class RideStatus {
   /// Set when a nearby phone speaks a different Hopline protocol version, so the two cannot talk.
   final int? foreignVersion;
 
+  /// Alerts and signals are spoken aloud; when false they only chime.
+  final bool spokenAlerts;
+
+  /// The headset's media button talks (push-to-talk) or mutes (voice mode).
+  final bool helmetButton;
+
   List<Rider> get lostRiders => [
     for (final r in riders)
       if (r.lost) r,
@@ -147,8 +157,9 @@ sealed class RideEvent {
     return switch (raw['type']) {
       'status' => StatusEvent(RideStatus.fromMap(raw)),
       'alert' => AlertEvent(
-        lost: raw['kind'] == 'lost',
+        kind: AlertKind.fromWire(raw['kind']),
         riderName: _string(raw['name']),
+        text: _string(raw['text']),
       ),
       'error' => ErrorEvent(_string(raw['message'])),
       _ => ErrorEvent('Unknown status event type: ${raw['type']}'),
@@ -162,12 +173,32 @@ class StatusEvent extends RideEvent {
   final RideStatus status;
 }
 
-/// A rider went out of range ([lost] true) or came back.
-class AlertEvent extends RideEvent {
-  const AlertEvent({required this.lost, required this.riderName});
+/// What an [AlertEvent] is about.
+enum AlertKind {
+  lost,
+  returned,
+  signal;
 
-  final bool lost;
+  static AlertKind fromWire(Object? value) =>
+      values.firstWhere((k) => k.name == value, orElse: () => signal);
+}
+
+/// A rider went out of range, came back, or sent a group signal.
+class AlertEvent extends RideEvent {
+  const AlertEvent({
+    required this.kind,
+    required this.riderName,
+    required this.text,
+  });
+
+  final AlertKind kind;
   final String riderName;
+
+  /// The sentence to show; the native side also speaks it.
+  final String text;
+
+  /// Whether this needs the rider's attention right away, worth a strong vibration.
+  bool get urgent => kind != AlertKind.returned;
 }
 
 class ErrorEvent extends RideEvent {

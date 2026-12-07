@@ -8,9 +8,10 @@ import '../../core/bridge/ride_status.dart';
 import '../../theme/app_theme.dart';
 import '../group/invite_qr.dart';
 import 'ride_providers.dart';
+import 'ride_sheets.dart';
 import 'ride_widgets.dart';
 
-/// The in-ride screen: talk control, talk mode, rider list and lost-rider banner.
+/// The in-ride screen: talk control, talk mode, group signals, rider list and lost-rider banner.
 class RideScreen extends ConsumerWidget {
   const RideScreen({super.key});
 
@@ -23,6 +24,12 @@ class RideScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text(status.groupName.isEmpty ? 'Ride' : status.groupName),
         actions: [
+          IconButton(
+            tooltip: 'Ride settings',
+            iconSize: 32,
+            onPressed: () => unawaited(showRideSettingsSheet(context)),
+            icon: const Icon(Icons.tune),
+          ),
           IconButton(
             tooltip: 'Show group QR',
             iconSize: 32,
@@ -38,45 +45,58 @@ class RideScreen extends ConsumerWidget {
         ],
       ),
       body: SafeArea(
-        child: Column(
-          children: [
-            if (lost.isNotEmpty) LostBanner(riders: lost),
-            if (status.foreignVersion != null)
-              const WarningBanner(message: WarningBanner.foreignVersion),
-            if (status.clockSkewMinutes case final skew?)
-              WarningBanner(message: WarningBanner.clockSkew(skew)),
-            _LinkStrip(status: status),
-            const SizedBox(height: 16),
-            TalkButton(
-              status: status,
-              onToggleMute: () =>
-                  unawaited(channel.setMuted(muted: !status.muted)),
-              onPushToTalk: (held) =>
-                  unawaited(channel.setPushToTalk(held: held)),
-            ),
-            const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: SegmentedButton<TalkMode>(
-                segments: const [
-                  ButtonSegment(
-                    value: TalkMode.voiceActivated,
-                    label: Text('Voice'),
-                    icon: Icon(Icons.record_voice_over),
+        child: CustomScrollView(
+          slivers: [
+            SliverList.list(
+              children: [
+                if (lost.isNotEmpty) LostBanner(riders: lost),
+                if (status.foreignVersion != null)
+                  const WarningBanner(message: WarningBanner.foreignVersion),
+                if (status.clockSkewMinutes case final skew?)
+                  WarningBanner(message: WarningBanner.clockSkew(skew)),
+                _LinkStrip(status: status),
+                const SizedBox(height: 16),
+                TalkButton(
+                  status: status,
+                  onToggleMute: () =>
+                      unawaited(channel.setMuted(muted: !status.muted)),
+                  onPushToTalk: (held) =>
+                      unawaited(channel.setPushToTalk(held: held)),
+                ),
+                const SizedBox(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: SegmentedButton<TalkMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: TalkMode.voiceActivated,
+                        label: Text('Voice'),
+                        icon: Icon(Icons.record_voice_over),
+                      ),
+                      ButtonSegment(
+                        value: TalkMode.pushToTalk,
+                        label: Text('Push to talk'),
+                        icon: Icon(Icons.touch_app),
+                      ),
+                    ],
+                    selected: {status.mode},
+                    onSelectionChanged: (s) =>
+                        unawaited(channel.setTalkMode(s.first)),
                   ),
-                  ButtonSegment(
-                    value: TalkMode.pushToTalk,
-                    label: Text('Push to talk'),
-                    icon: Icon(Icons.touch_app),
+                ),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: OutlinedButton.icon(
+                    onPressed: () => unawaited(showSignalSheet(context)),
+                    icon: const Icon(Icons.campaign),
+                    label: const Text('Send a signal'),
                   ),
-                ],
-                selected: {status.mode},
-                onSelectionChanged: (s) =>
-                    unawaited(channel.setTalkMode(s.first)),
-              ),
+                ),
+                const Divider(height: 32),
+              ],
             ),
-            const Divider(height: 32),
-            Expanded(child: _RiderList(riders: status.riders)),
+            _RiderList(riders: status.riders),
           ],
         ),
       ),
@@ -131,7 +151,7 @@ class _RiderList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (riders.isEmpty) {
-      return const Center(
+      return const SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.all(24),
           child: Text(
@@ -142,7 +162,7 @@ class _RiderList extends StatelessWidget {
         ),
       );
     }
-    return ListView.builder(
+    return SliverList.builder(
       itemCount: riders.length,
       itemBuilder: (context, i) =>
           RiderTile(key: ValueKey(riders[i].id), rider: riders[i]),

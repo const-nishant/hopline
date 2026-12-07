@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/group/group_invite.dart';
+import '../../features/ride/group_signal.dart';
 import 'ride_status.dart';
 
 /// The last group joined, kept by the native side for one-tap rejoin.
@@ -65,6 +66,16 @@ class HoplineChannel {
 
   Future<void> setPushToTalk({required bool held}) =>
       _control.invokeMethod<void>('setPushToTalk', {'held': held});
+
+  /// Floods [signal] to every rider in range; the sender does not hear it back.
+  Future<void> sendSignal(GroupSignal signal) =>
+      _control.invokeMethod<void>('sendSignal', {'code': signal.code});
+
+  Future<void> setSpokenAlerts({required bool enabled}) =>
+      _control.invokeMethod<void>('setSpokenAlerts', {'enabled': enabled});
+
+  Future<void> setHelmetButton({required bool enabled}) =>
+      _control.invokeMethod<void>('setHelmetButton', {'enabled': enabled});
 
   Future<void> setMuted({required bool muted}) =>
       _control.invokeMethod<void>('setMuted', {'muted': muted});

@@ -26,6 +26,9 @@ interface SessionEvents {
     fun onRiderEvent(event: RiderEvent)
 
     fun onBitrateChanged(bitsPerSecond: Int)
+
+    /** Another rider sent [signal]; [riderName] is null if their heartbeat has not arrived yet. */
+    fun onSignal(riderName: String?, signal: GroupSignal)
 }
 
 /** Everything the UI needs, captured at one moment. */
@@ -87,6 +90,9 @@ class Session(
     /** Sends one encoded voice frame from the local microphone. */
     fun sendVoice(packet: ByteArray) = router.sendVoice(packet, bitrate.isLow)
 
+    /** Floods [signal] to every rider in range. */
+    fun sendSignal(signal: GroupSignal) = router.broadcast(ControlMessage.Signal(signal.code))
+
     /** Runs the once-per-heartbeat work: heartbeat, pings, lost detection, bitrate. */
     fun periodic() {
         val now = clock.nowMs()
@@ -120,6 +126,7 @@ class Session(
             is ControlMessage.Heartbeat -> onHeartbeat(sender, distance, via, message)
             is ControlMessage.Ping -> router.sendDirect(via, ControlMessage.Pong(message.token))
             is ControlMessage.Pong -> onPong(message.token)
+            is ControlMessage.Signal -> GroupSignal.fromCode(message.code)?.let { events.onSignal(riders.nameOf(sender), it) }
             is ControlMessage.Unsupported -> Unit // the router never delivers these
         }
     }

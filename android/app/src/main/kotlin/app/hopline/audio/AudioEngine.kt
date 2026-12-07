@@ -1,7 +1,6 @@
 package app.hopline.audio
 
 import android.Manifest
-import android.media.AudioAttributes
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -34,6 +33,8 @@ class AudioEngine(
     private val targetBitrate: () -> Int,
     private val onFrame: (packet: ByteArray, capturedAtNanos: Long) -> Unit,
     private val onFailure: (String) -> Unit,
+    /** Called on the playout thread when the speaker starts or stops playing riders' voices. */
+    private val onPlaying: (Boolean) -> Unit,
 ) {
     @Volatile var transmitting: Boolean = false
         private set
@@ -94,12 +95,7 @@ class AudioEngine(
             AudioFormat.PLAYBACK_RATE, AndroidAudioFormat.CHANNEL_OUT_MONO, AndroidAudioFormat.ENCODING_PCM_16BIT,
         )
         return AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build(),
-            )
+            .setAudioAttributes(VOICE_ATTRIBUTES)
             .setAudioFormat(
                 AndroidAudioFormat.Builder()
                     .setSampleRate(AudioFormat.PLAYBACK_RATE)
@@ -172,6 +168,7 @@ class AudioEngine(
                     pcm != null -> {
                         silentTicks = 0
                         if (!playing) {
+                            onPlaying(true)
                             track.play()
                             track.write(silence, 0, silence.size)
                             playing = true
@@ -186,12 +183,14 @@ class AudioEngine(
                             track.pause()
                             track.flush()
                             playing = false
+                            onPlaying(false)
                         }
                         SystemClock.sleep(AudioFormat.FRAME_MS.toLong())
                     }
                 }
             }
         } finally {
+            if (playing) onPlaying(false)
             track.release()
         }
     }

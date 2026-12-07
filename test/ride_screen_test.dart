@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hopline/core/bridge/ride_status.dart';
@@ -59,6 +60,7 @@ void main() {
     expect(find.text('Ravi'), findsOneWidget);
     expect(find.text('direct · 70%'), findsOneWidget);
     expect(find.text('Rider lost: Meera'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Lost: out of range'), 200);
     expect(find.text('Lost: out of range'), findsOneWidget);
   });
 
@@ -86,6 +88,87 @@ void main() {
   testWidgets('a rider on another version is told to update', (tester) async {
     await _pump(tester, const RideStatus(running: true, foreignVersion: 1));
     expect(find.textContaining('different version of Hopline'), findsOneWidget);
+  });
+
+  testWidgets('signals are one tap away and sent over the channel', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('app.hopline/control'),
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    await _pump(tester, const RideStatus(running: true));
+    await tester.tap(find.text('Send a signal'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Regroup'));
+    await tester.pumpAndSettle();
+
+    expect(calls.single.method, 'sendSignal');
+    expect(calls.single.arguments, {'code': 3});
+    expect(find.text('Sent "Regroup" to the group'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a push-to-talk hold survives a finger drifting on a scrolling page',
+    (tester) async {
+      final calls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('app.hopline/control'),
+        (call) async {
+          calls.add(call);
+          return null;
+        },
+      );
+      final crowd = [
+        for (var i = 0; i < 8; i++)
+          Rider(
+            id: i,
+            name: 'Rider $i',
+            hops: 1,
+            signal: 4,
+            battery: 50,
+            talking: false,
+            lost: false,
+          ),
+      ];
+      await _pump(
+        tester,
+        RideStatus(running: true, mode: TalkMode.pushToTalk, riders: crowd),
+      );
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('Hold to talk')),
+      );
+      await hold.moveBy(const Offset(0, -40));
+      await tester.pump();
+      expect(calls.map((c) => c.arguments), [
+        {'held': true},
+      ]);
+      await hold.up();
+      await tester.pump();
+      expect(calls.map((c) => c.arguments), [
+        {'held': true},
+        {'held': false},
+      ]);
+    },
+  );
+
+  testWidgets('ride settings show the current alert and button choices', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const RideStatus(running: true, spokenAlerts: false, helmetButton: true),
+    );
+    await tester.tap(find.byTooltip('Ride settings'));
+    await tester.pumpAndSettle();
+    final switches = tester.widgetList<SwitchListTile>(
+      find.byType(SwitchListTile),
+    );
+    expect(switches.map((s) => s.value), [false, true]);
   });
 
   testWidgets('an empty group explains what to do', (tester) async {

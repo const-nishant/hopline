@@ -105,6 +105,11 @@ class SessionSimTest {
     private class Events : SessionEvents {
         val riderEvents = mutableListOf<RiderEvent>()
         val bitrates = mutableListOf<Int>()
+        val signals = mutableListOf<Pair<String?, GroupSignal>>()
+
+        override fun onSignal(riderName: String?, signal: GroupSignal) {
+            signals += riderName to signal
+        }
 
         override fun onRiderEvent(event: RiderEvent) {
             riderEvents += event
@@ -137,6 +142,22 @@ class SessionSimTest {
 
     private fun talk(rider: Rider, fromMs: Long, frames: Int) = repeat(frames) { i ->
         net.schedule(fromMs + i * 20L) { rider.session.sendVoice(FakeCodec.packetOf(i + 1)) }
+    }
+
+    @Test
+    fun `a signal reaches riders two hops away with the sender's name`() {
+        val riders = listOf(rider("a", 1), rider("b", 2), rider("c", 3))
+        net.chain(listOf("a", "b", "c"))
+        riders.forEach { it.session.start() }
+        runPeriodic(riders, untilMs = 4_000)
+        net.advanceBy(3_000)
+
+        riders[0].session.sendSignal(GroupSignal.REGROUP)
+        net.advanceBy(200)
+
+        assertEquals(listOf<Pair<String?, GroupSignal>>("a" to GroupSignal.REGROUP), riders[2].events.signals)
+        assertEquals(riders[2].events.signals, riders[1].events.signals)
+        assertTrue(riders[0].events.signals.isEmpty(), "no echo to the sender")
     }
 
     @Test

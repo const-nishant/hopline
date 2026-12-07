@@ -22,6 +22,16 @@
 - **Playback runs at 48 kHz, capture at 16 kHz.** Decoding straight to the speaker's native rate
   lets Android use its low-latency output path (confirmed on the Redmi Note 7S). The voice itself
   is still 16 kHz wideband, so it does not sound any brighter.
+- **Spoken alerts use the phone's text-to-speech engine** with an English voice. Phones without an
+  engine or an English voice chime instead. Alerts can overlap a rider who is talking.
+- **Music ducking depends on the other app.** Hopline asks Android for transient "may duck" focus
+  while voices or alerts play. Most music apps dip; some pause instead. In call mode some phones
+  also route music to the earpiece or helmet at call volume.
+- **The helmet button is experimental.** It is a media session, so it only works while Hopline was
+  the last app to play media (it plays a moment of silence to claim this when switched on). A music
+  app started later takes the button over. Many helmet units send their button as a call-answer
+  command over the hands-free profile while the intercom is on; that never reaches the app. Tested
+  only with an injected key on the Redmi Note 7S, not a real helmet unit.
 - **Mouth-to-ear latency in the logs is an estimate**: local stages measured, radio delay taken as
   half the round trip per hop. It omits the speaker's capture path and headset delay.
 

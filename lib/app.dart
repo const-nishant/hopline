@@ -24,7 +24,7 @@ class HoplineApp extends StatelessWidget {
 }
 
 /// Shows the ride while the service runs, otherwise the home screen, and surfaces
-/// rider-lost alerts and service errors wherever the user is.
+/// rider alerts, group signals and service errors wherever the user is.
 class RootScreen extends ConsumerWidget {
   const RootScreen({super.key});
 
@@ -32,14 +32,12 @@ class RootScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(rideEventsProvider, (_, next) {
       final message = switch (next.value) {
-        AlertEvent(lost: true, :final riderName) =>
-          '$riderName is out of range',
-        AlertEvent(lost: false, :final riderName) => '$riderName is back',
+        AlertEvent(:final text) => text,
         ErrorEvent(:final message) => message,
         _ => null,
       };
       if (message == null) return;
-      if (next.value case AlertEvent(lost: true)) {
+      if (next.value case AlertEvent(urgent: true)) {
         unawaited(HapticFeedback.heavyImpact());
       }
       ScaffoldMessenger.of(context)

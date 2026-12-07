@@ -27,6 +27,9 @@ sealed interface ControlMessage {
     /** Reply to [Ping], echoing its token. */
     data class Pong(val token: Int) : ControlMessage
 
+    /** A one-tap group signal; [code] is a [app.hopline.core.session.GroupSignal] code. */
+    data class Signal(val code: Int) : ControlMessage
+
     /** A type added by a newer version: relayed for other riders, otherwise ignored. */
     data class Unsupported(val type: Int) : ControlMessage
 }
@@ -53,6 +56,7 @@ object ControlCodec {
     private const val TYPE_HEARTBEAT = 1
     private const val TYPE_PING = 2
     private const val TYPE_PONG = 3
+    private const val TYPE_SIGNAL = 4
 
     fun encode(envelope: ControlEnvelope): ByteArray {
         val buf = ByteBuffer.allocate(MAX_PLAIN_SIZE)
@@ -64,6 +68,7 @@ object ControlCodec {
             is ControlMessage.Heartbeat -> putHeartbeat(buf, m)
             is ControlMessage.Ping -> buf.putInt(m.token)
             is ControlMessage.Pong -> buf.putInt(m.token)
+            is ControlMessage.Signal -> buf.put(m.code.toByte())
             is ControlMessage.Unsupported -> error("cannot encode unsupported type ${m.type}")
         }
         return buf.array().copyOf(buf.position())
@@ -81,6 +86,7 @@ object ControlCodec {
                 TYPE_HEARTBEAT -> getHeartbeat(buf)
                 TYPE_PING -> ControlMessage.Ping(buf.getInt())
                 TYPE_PONG -> ControlMessage.Pong(buf.getInt())
+                TYPE_SIGNAL -> ControlMessage.Signal(buf.get().toInt() and 0xFF)
                 else -> ControlMessage.Unsupported(type and 0xFF)
             }
             message?.let { ControlEnvelope(bootId, counter, sentAtMs, it) }
@@ -92,6 +98,7 @@ object ControlCodec {
         is ControlMessage.Heartbeat -> TYPE_HEARTBEAT
         is ControlMessage.Ping -> TYPE_PING
         is ControlMessage.Pong -> TYPE_PONG
+        is ControlMessage.Signal -> TYPE_SIGNAL
         is ControlMessage.Unsupported -> m.type
     }
 

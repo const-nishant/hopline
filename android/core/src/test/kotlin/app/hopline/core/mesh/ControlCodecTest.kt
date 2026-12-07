@@ -19,8 +19,8 @@ class ControlCodecTest {
     }
 
     @Test
-    fun `ping and pong round trip`() {
-        listOf(ControlMessage.Ping(-1), ControlMessage.Pong(99)).forEach {
+    fun `ping, pong and signal round trip`() {
+        listOf(ControlMessage.Ping(-1), ControlMessage.Pong(99), ControlMessage.Signal(250)).forEach {
             val env = ControlEnvelope(1, 2, 3, it)
             assertEquals(env, ControlCodec.decode(ControlCodec.encode(env)))
         }
