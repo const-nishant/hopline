@@ -9,15 +9,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Satisfies the connectedDevice prerequisite on Android 14+, where CHANGE_WIFI_STATE is capped. -->
-    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
 
     <!-- Nearby Connections, as listed at developers.google.com/nearby/connections/android/get-started.
          That page also puts minSdkVersion="29" on ACCESS_FINE_LOCATION; uses-permission has no such
          attribute, so it is omitted and FINE is declared up to API 32 (requested at runtime only on 29+).
-         ACCESS_LOCAL_NETWORK is only needed when targeting SDK 37; this app targets 36. -->
-    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" android:maxSdkVersion="32" />
+         ACCESS_LOCAL_NETWORK is only needed when targeting SDK 37; this app targets 36.
+         The Wi-Fi state permissions are not capped: Nearby 19.5.1 still checks them on Android 13+
+         (status codes 8032/8033), and CHANGE_WIFI_STATE also meets the connectedDevice
+         foreground-service prerequisite on Android 14+. Both are install-time permissions. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
