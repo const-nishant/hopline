@@ -37,7 +37,8 @@
   omits a header (`os_support.h`) its ARM code needs; Hopline supplies a two-macro stand-in that
   matches the later upstream fix.
 - **Voice sensitivity is one setting for all conditions.** The slider moves how far above the
-  learned background noise speech must be (6–18 dB). Too sensitive and wind opens the mic; too
+  learned background noise speech must be (6–18 dB), and the quietest level that can count as
+  speech with it (−56 to −44 dBFS), so it still works when noise reduction leaves near-silence. Too sensitive and wind opens the mic; too
   strict and quiet speech is clipped. Push-to-talk avoids both.
 - **Per-rider volume lasts for one ride**, and resets if that rider's phone has to pick a new
   rider id (a rare id clash). It changes only what you hear.

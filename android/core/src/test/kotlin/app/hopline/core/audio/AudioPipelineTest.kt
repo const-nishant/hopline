@@ -66,10 +66,21 @@ class VoiceGateTest {
     }
 
     @Test
+    fun `sensitivity still matters when noise reduction leaves digital silence`() {
+        val quiet = tone(100.0) // about -53 dBFS
+        val gates = listOf(VoiceGate.MIN_MARGIN_DB, VoiceGate.DEFAULT_MARGIN_DB, VoiceGate.MAX_MARGIN_DB)
+            .map { VoiceGate(marginDb = it) }
+        val silence = ShortArray(AudioFormat.FRAME_SAMPLES)
+        repeat(200) { gates.forEach { g -> g.process(silence) } }
+        assertEquals(listOf(true, false, false), gates.map { it.process(quiet) })
+    }
+
+    @Test
     fun `the margin is kept within its range`() {
         val gate = VoiceGate()
         gate.marginDb = 40.0
         assertEquals(VoiceGate.MAX_MARGIN_DB, gate.marginDb)
+        assertEquals(-44.0, gate.speechFloorDbfs)
     }
 
     @Test

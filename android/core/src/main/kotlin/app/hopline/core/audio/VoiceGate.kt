@@ -12,18 +12,19 @@ enum class TalkMode { VOICE_ACTIVATED, PUSH_TO_TALK }
  * Decides per 20 ms frame whether to transmit.
  *
  * Voice-activated mode opens when frame energy rises [marginDb] above a tracked noise floor (and
- * above [minSpeechDbfs]) and stays open for [hangFrames] after the last loud frame. The floor
+ * above an absolute speech floor) and stays open for [hangFrames] after the last loud frame. The floor
  * falls quickly and rises slowly, more slowly while the gate is open, so steady wind noise is
  * learned without closing on a long sentence. Push-to-talk ignores energy. Mute wins over both.
  *
- * A smaller margin is more sensitive: quieter speech opens the gate, but so does more wind.
+ * A smaller margin is more sensitive: quieter speech opens the gate, but so does more wind. The
+ * absolute floor moves with the margin ([speechFloorDbfs]), so the setting still matters when
+ * noise reduction has pushed the background far below any speech.
  *
  * Not thread-safe; the setters may be called from any thread as single volatile writes.
  */
 class VoiceGate(
     private val hangFrames: Int = 15,
     marginDb: Double = DEFAULT_MARGIN_DB,
-    private val minSpeechDbfs: Double = -50.0,
 ) {
     /** How far above the noise floor a frame must be to count as voice, in dB. */
     @Volatile var marginDb: Double = marginDb.coerceIn(MIN_MARGIN_DB, MAX_MARGIN_DB)
@@ -37,6 +38,9 @@ class VoiceGate(
 
     @Volatile var muted: Boolean = false
 
+    /** The quietest level that can count as speech: -50 dBFS at the default margin. */
+    val speechFloorDbfs: Double get() = SPEECH_FLOOR_AT_ZERO_MARGIN_DBFS + marginDb
+
     /** False when nothing captured now could be sent: muted, or push-to-talk not held. */
     val listening: Boolean get() = !muted && (mode == TalkMode.VOICE_ACTIVATED || pushToTalkHeld)
 
@@ -46,7 +50,7 @@ class VoiceGate(
     /** Returns true if [frame] should be sent. */
     fun process(frame: ShortArray): Boolean {
         val level = levelDbfs(frame)
-        val loud = level > max(noiseDbfs + marginDb, minSpeechDbfs)
+        val loud = level > max(noiseDbfs + marginDb, speechFloorDbfs)
         trackNoise(level, gateOpen = hangLeft > 0)
         val voice = when {
             loud -> true.also { hangLeft = hangFrames }
@@ -72,6 +76,7 @@ class VoiceGate(
         const val DEFAULT_MARGIN_DB = 12.0
         const val MIN_MARGIN_DB = 6.0
         const val MAX_MARGIN_DB = 18.0
+        private const val SPEECH_FLOOR_AT_ZERO_MARGIN_DBFS = -62.0
         private const val INITIAL_NOISE_DBFS = -70.0
         private const val FLOOR_DBFS = -96.0
         private const val FALL_RATE = 0.2
