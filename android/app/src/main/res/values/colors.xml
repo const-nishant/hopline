@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same amber as the Flutter theme (AppTheme.amber). -->
+    <color name="hopline_amber">#FFB300</color>
+    <color name="ic_launcher_background">#101010</color>
+</resources>
