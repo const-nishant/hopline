@@ -180,6 +180,7 @@ class PlayoutTest {
 
         val mixed = p.tick()
         assertEquals(123, mixed?.get(0)?.toInt())
+        assertEquals(AudioFormat.PLAYBACK_FRAME_SAMPLES, mixed?.size, "a full 20 ms at the playback rate")
         assertEquals(listOf(1, 2, 3), p.activeTalkers())
     }
 

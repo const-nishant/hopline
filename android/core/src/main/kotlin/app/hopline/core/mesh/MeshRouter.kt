@@ -23,6 +23,8 @@ class VoiceFrame(
     val lowBitrate: Boolean,
     val payload: ByteArray,
     val distance: Int,
+    /** Addressed to one rider; still delivered so every phone's loss accounting sees the seq. */
+    val isPrivate: Boolean = false,
 )
 
 /** Receives verified traffic and link events from a [MeshRouter], on the router's thread. */
@@ -63,8 +65,8 @@ class RouterStats {
  * hop budget than the copy already forwarded is re-forwarded but not played again, so a slow long
  * path cannot cut the reach of a faster short one.
  *
- * Private voice and control messages of types added by newer versions are verified and relayed
- * like any other, but not delivered here.
+ * Control messages of types added by newer versions are verified and relayed like any other, but
+ * not delivered here. Private voice is delivered flagged, so the session can count it for loss.
  *
  * Control messages more than [MAX_CLOCK_SKEW_MS] away from this phone's wall clock are rejected,
  * so traffic recorded on an earlier ride with the same group key cannot be replayed later.
@@ -169,14 +171,10 @@ class MeshRouter(
             return
         }
         voiceSeen.record(key, h.hops)
-        if (h.isPrivate) {
-            relay(from, packet)
-            return
-        }
         stats.delivered++
         val epoch = checkNotNull(epochBook.epoch(h.sender, h.keyPhase))
         val lowBitrate = h.flags and Flags.LOW_BITRATE != 0
-        listener.onVoice(VoiceFrame(h.sender, epoch, h.seq, lowBitrate, payload, distanceOf(h.hops)))
+        listener.onVoice(VoiceFrame(h.sender, epoch, h.seq, lowBitrate, payload, distanceOf(h.hops), h.isPrivate))
         relay(from, packet)
     }
 

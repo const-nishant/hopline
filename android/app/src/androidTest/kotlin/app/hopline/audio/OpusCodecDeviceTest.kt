@@ -2,7 +2,9 @@ package app.hopline.audio
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.hopline.core.audio.AudioFormat
+import app.hopline.core.audio.Playout
 import app.hopline.core.audio.VoiceGate
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,5 +54,23 @@ class OpusCodecDeviceTest {
                 assertTrue(dec.decode(byteArrayOf(1, 2, 3)).size == AudioFormat.PLAYBACK_FRAME_SAMPLES)
             }
         }
+    }
+
+    @Test
+    fun playoutTurnsOpusPacketsIntoFullPlaybackFrames() {
+        val playout = Playout(codecs)
+        val played = mutableListOf<ShortArray>()
+        codecs.encoder().use { enc ->
+            repeat(40) { tick ->
+                if (tick < 30) playout.push(sender = 1, epoch = 9, seq = tick, packet = enc.encode(tone(tick)))
+                playout.tick()?.let(played::add)
+            }
+        }
+        val stats = playout.drainStats()
+        playout.close()
+        assertEquals(30, stats.played)
+        assertTrue(played.all { it.size == AudioFormat.PLAYBACK_FRAME_SAMPLES })
+        val level = VoiceGate.levelDbfs(played[20])
+        assertTrue("level $level dBFS", abs(level - VoiceGate.levelDbfs(tone(20))) < 6)
     }
 }

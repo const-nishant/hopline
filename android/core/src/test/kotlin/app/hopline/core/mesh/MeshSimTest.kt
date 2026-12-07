@@ -268,7 +268,7 @@ class MeshSimTest {
     }
 
     @Test
-    fun `private voice is verified and relayed but not played by riders it is not for`() {
+    fun `private voice is verified, relayed and delivered flagged for loss accounting`() {
         val r = riders(3)
         net.chain(r.map { it.id } + "end")
         startAndAnnounce(r)
@@ -281,7 +281,7 @@ class MeshSimTest {
         net.node(r[0].id).send(listOf(r[1].id), sealedFromOutsider(header, GroupKeys.derive(SECRET).voiceKey, nonce, ByteArray(30), prefixNonce = false))
         net.advanceBy(100)
 
-        assertTrue(r.all { it.voice.isEmpty() })
+        assertEquals(listOf(true, true), r.drop(1).map { rider -> rider.voice.single().isPrivate })
         val atEnd = end.captured.mapNotNull(PacketCodec::decode).filter { it.header.isPrivate }
         assertEquals(listOf(PacketCodec.MAX_HOPS - 2), atEnd.map { it.header.hops }, "relayed by both riders")
     }

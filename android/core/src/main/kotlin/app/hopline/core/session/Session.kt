@@ -109,8 +109,9 @@ class Session(
     )
 
     override fun onVoice(frame: VoiceFrame) {
-        riders.onVoice(clock.nowMs(), frame.sender)
+        if (!frame.isPrivate) riders.onVoice(clock.nowMs(), frame.sender)
         loss.record(frame.sender, frame.epoch, frame.seq)
+        if (frame.isPrivate) return
         playout.push(frame.sender, frame.epoch, frame.seq, frame.payload)
     }
 

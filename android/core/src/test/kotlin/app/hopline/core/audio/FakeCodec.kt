@@ -20,11 +20,11 @@ class FakeCodec : CodecFactory {
     }
 
     override fun decoder(): VoiceDecoder = object : VoiceDecoder {
-        override fun decode(packet: ByteArray) = frameOf(valueOf(packet))
+        override fun decode(packet: ByteArray) = playbackFrameOf(valueOf(packet))
 
-        override fun decodeFec(nextPacket: ByteArray) = frameOf(FEC_MARK)
+        override fun decodeFec(nextPacket: ByteArray) = playbackFrameOf(FEC_MARK)
 
-        override fun conceal() = frameOf(0)
+        override fun conceal() = playbackFrameOf(0)
 
         override fun close() = Unit
     }
@@ -36,6 +36,10 @@ class FakeCodec : CodecFactory {
 
         fun valueOf(packet: ByteArray) = ((packet[0].toInt() shl 8) or (packet[1].toInt() and 0xFF)).toShort().toInt()
 
+        /** A captured 16 kHz frame. */
         fun frameOf(value: Int) = ShortArray(AudioFormat.FRAME_SAMPLES) { value.toShort() }
+
+        /** A decoded 48 kHz frame, as real decoders return. */
+        fun playbackFrameOf(value: Int) = ShortArray(AudioFormat.PLAYBACK_FRAME_SAMPLES) { value.toShort() }
     }
 }
